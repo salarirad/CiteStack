@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>CiteStack settings</title><meta name="viewport" content="width=device-width">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f8f6;color:#1b2420;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:680px;margin:0 auto;padding:40px 24px 80px}
+h1{font-size:28px;margin:0 0 6px}h2{font-size:19px;margin:0 0 10px}
+section{background:#fff;border:1px solid #dfe5e2;border-radius:12px;padding:22px 24px;margin-top:20px}
+ol{padding-left:22px;margin:0 0 6px}li{margin:0 0 12px}
+button,.file{font:inherit;font-weight:600;border:1px solid #c6d0cb;background:#fff;border-radius:8px;padding:7px 14px;cursor:pointer;display:inline-block}
+button.go{background:#1f5f4a;border-color:#1f5f4a;color:#fff}
+input[type=text],input[type=email]{font:inherit;width:100%;border:1px solid #c6d0cb;border-radius:8px;padding:8px 10px;margin:4px 0 10px}
+.note{color:#5d6a64;font-size:14.5px}#state{margin:10px 0 0;font-weight:600}.good{color:#1f5f4a}.bad{color:#9b1c1c}
+kbd{font:inherit;border:1px solid #c6d0cb;border-radius:5px;padding:1px 7px;background:#f5f8f6}
+:focus-visible{outline:2px solid #1f5f4a;outline-offset:2px}
+.bar{display:none}
+.drawer .bar{display:flex;align-items:center;gap:10px;position:sticky;top:0;background:#fff;border-bottom:1px solid #dfe5e2;padding:10px 14px;z-index:1}.drawer .bar b{font-size:16px;flex:1}.drawer .bar button{padding:5px 11px;font-size:14px}
+.drawer .bar #shut{border:0;font-size:18px;color:#5d6a64;line-height:1}
+.drawer{background:#fff;font-size:14px}.drawer body{background:#fff;font-size:14px}.drawer main{padding:14px 14px 40px}.drawer h1{display:none}.drawer h2{font-size:15px}
+.drawer section{border:0;border-top:1px solid #dfe5e2;border-radius:0;padding:18px 0 4px;margin-top:14px}.drawer .note{font-size:13px}
+</style></head><body><div class="bar"><button id="back">Back</button><b>Settings</b><button id="shut" aria-label="Close sidebar">×</button></div><main>
+<h1>CiteStack settings</h1>
+<p>In any Google Doc, press <kbd id="k">⌥⌘P</kbd> to search and insert a citation. That works now. To format citations and build the reference list, connect your own Google script once.</p>
+<section><h2>Connect the Google script</h2>
+<ol>
+<li><button id="copy">Copy the script</button> <span id="copied" class="good" role="status"></span></li>
+<li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">a new Apps Script project</a>. Use the Google account you write your Docs with. Delete what is there, paste, and save.</li>
+<li>Choose <b>Deploy › New deployment</b>. Click the gear and pick <b>Web app</b>. Set <b>Execute as: Me</b> and <b>Who has access: Only myself</b>, then <b>Deploy</b>.</li>
+<li>Google asks for access to your Docs. Because the script is private, it also says the app isn’t verified. Read what it asks for, and if you agree, choose <b>Advanced</b> and continue to your project.</li>
+<li>Copy the <b>Web app URL</b> and paste it here:<input id="url" type="text" placeholder="https://script.google.com/macros/s/…/exec" spellcheck="false" aria-label="Web app URL"><button id="save" class="go">Save and test</button><p id="state" role="status"></p></li>
+</ol>
+<p class="note">The script runs in your account. It opens only the Docs where you use CiteStack or that you open in the library, and changes only citation links, the reference list, and typed citations you approve. To take you to a citation, it puts a bookmark at each one. To disconnect, delete the project at script.google.com.</p></section>
+<section id="up"><h2>Update the Google script</h2><p id="upstate">Clicking a paper in the sidebar to go to its citation needs version 3 of the script.</p>
+<ol><li><button id="copy2">Copy the new script</button> <span id="copied2" class="good" role="status"></span></li>
+<li>Open your project at <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a>. Select everything in the code, paste over it, and save.</li>
+<li>Choose <b>Deploy › Manage deployments</b>, click the pencil, set <b>Version</b> to <b>New version</b>, then <b>Deploy</b>. The address stays the same.</li>
+<li><button id="check">Check the version</button> <span id="ver" role="status"></span></li></ol></section>
+<section><h2>Clicking a citation</h2><p><label><input id="card" type="checkbox"> Open its options when I click it in the Doc</label></p></section>
+<section><h2>Jumping to a citation</h2><p><label><input id="marks" type="checkbox"> Keep the bookmarks in my Docs, so every jump is quick</label></p><p class="note">Google Docs can only jump to bookmarks and headings, so CiteStack puts a small bookmark at each citation when you add it, and at any that lack one when you open the sidebar. Google marks each one with a blue flag, which CiteStack hides on your screen. “Show flags” in the sidebar brings them back. Turn this off to have the bookmarks removed when you close the sidebar.</p></section>
+<section><h2>Your own style file</h2><p>Every style in the public collection is already in the style picker. If a journal gives you a <b>.csl</b> file, add it here.</p>
+<label class="file" for="csl">Add a .csl file</label><input id="csl" type="file" accept=".csl,.xml" style="position:absolute;opacity:0;width:1px;height:1px"> <span id="cslmsg" role="status"></span></section>
+<section><h2>Faster lookups (optional)</h2><p>Crossref gives quicker service to people who include an email address. It is sent with each search, only to Crossref.</p>
+<input id="mail" type="email" placeholder="Leave empty to search without one" aria-label="Email for Crossref"></section>
+<section><h2>Credits</h2><p class="note">Paper details: Crossref and other DOI agencies. Styles: the <a href="https://citationstyles.org" target="_blank" rel="noopener">Citation Style Language</a> project (CC BY-SA 3.0). Formatting: <a href="https://github.com/Juris-M/citeproc-js" target="_blank" rel="noopener">citeproc-js</a> by Frank Bennett (CPAL or AGPL).</p></section>
+</main><script src="options.js"></script></body></html>
