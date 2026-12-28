@@ -1,0 +1,22 @@
+Atkinson, Q. D., & Bourrat, P. (2011). Beliefs about God, the afterlife and morality support the role of supernatural policing in human cooperation. Evolution and Human Behavior, 32(1), 41–49.
+Baumeister, R. F., Bratslavsky, E., Muraven, M., & Tice, D. M. (1998). Ego depletion: Is the active self a limited resource? Journal of Personality and Social Psychology, 74(5), 1252–1265.
+Fiske, S. T., Cuddy, A. J. C., Glick, P., & Xu, J. (2002). A model of (often mixed) stereotype content: Competence and warmth respectively follow from perceived status and competition. Journal of Personality and Social Psychology, 82(6), 878–902.
+Haslam, N., Rothschild, L., & Ernst, D. (2000). Essentialist beliefs about social categories. British Journal of Social Psychology, 39(1), 113–127.
+Henrich, J. (2009). The evolution of costly displays, cooperation and religion. Evolution and Human Behavior, 30(4), 244–260.
+Henrich, J., Heine, S. J., & Norenzayan, A. (2010a). The weirdest people in the world? Behavioral and Brain Sciences, 33(2–3), 61–83.
+Henrich, J., Heine, S. J., & Norenzayan, A. (2010b). Most people are not WEIRD. Nature, 466(7302), 29.
+Kahneman, D. (2011). Thinking, fast and slow. Farrar, Straus and Giroux.
+Durkheim, E. (1912/1995). The elementary forms of religious life. Free Press.
+Medin, D. L., & Ortony, A. (1989). Psychological essentialism. In S. Vosniadou & A. Ortony (Eds.), Similarity and analogical reasoning (pp. 179–195). Cambridge University Press.
+Norenzayan, A., & Shariff, A. F. (2008). The origin and evolution of religious prosociality. Science, 322(5898), 58–62.
+Rad, M. S., & Ginges, J. (2018). Folk theories of nationality and anti-immigrant attitudes. Nature Human Behaviour, 2(5), 343–347.
+Rad, M. S., Ansarinia, M., & Shafir, E. (2021). Temporary self-deprivation can impair cognitive control: Evidence from the Ramadan fast. Personality and Social Psychology Bulletin, 49(3), 415–428.
+Rad, M. S., Martingano, A. J., & Ginges, J. (2018). Toward a psychology of Homo sapiens: Making psychological science more representative of the human population. Proceedings of the National Academy of Sciences, 115(45), 11401–11405.
+Sosis, R., & Ruffle, B. J. (2003). Religious ritual and cooperation: Testing for a relationship on Israeli religious and secular kibbutzim. Current Anthropology, 44(5), 713–722.
+Xygalatas, D., Mitkidis, P., Fischer, R., Reddish, P., Skewes, J., Geertz, A. W., Roepstorff, A., & Bulbulia, J. (2013). Extreme rituals promote prosociality. Psychological Science, 24(8), 1602–1605.
+Gelman, S. A. (2003). The essential child: Origins of essentialism in everyday thought. Oxford University Press.
+World Health Organization. (2020). WHO guidelines on physical activity and sedentary behaviour. World Health Organization.
+R Core Team. (2023). R: A language and environment for statistical computing. R Foundation for Statistical Computing. https://www.R-project.org/
+Smithers, Q. (2017). An invented paper that nobody ever wrote about teapots. Journal of Imaginary Results, 3(2), 1–9.
+M. S. Rad, A. J. Martingano, J. Ginges, Toward a psychology of Homo sapiens: Making psychological science more representative of the human population. Proc. Natl. Acad. Sci. U.S.A. 115, 11401–11405 (2018).
+Rad MS, Ginges J. Folk theories of nationality and anti-immigrant attitudes. Nat Hum Behav. 2018;2(5):343-7.
