@@ -7,5 +7,7 @@ node scan.test.js
 python3 test_cite_and_format.py
 python3 test_link_typed.py apa
 python3 test_link_typed.py num
+python3 test_link_typed.py sci
 python3 test_sidebar.py plain
 python3 test_options_card.py plain
+python3 test_library.py apa

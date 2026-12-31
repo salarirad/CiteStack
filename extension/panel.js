@@ -1,7 +1,8 @@
 (() => {
-  const DOCS = 'https://docs.google.com';
+  // Shown on the Google Docs page, or inside CiteStack's own library page.
+  const DOCS = location.ancestorOrigins && location.ancestorOrigins[0] === location.origin ? location.origin : 'https://docs.google.com';
   const app = document.getElementById('app');
-  const S = { chips: [], sel: null, how: '', own: '', card: false, results: [], on: 0, items: new Map(), editing: null, doc: null, drawer: false, view: '' };
+  const S = { chips: [], sel: null, how: '', own: '', card: false, results: [], on: 0, items: new Map(), editing: null, doc: null, drawer: false, lib: false, pid: null, pending: null, view: '' };
   let ctx = null;
   const send = (m) => parent.postMessage(m, DOCS);
   const store = chrome.storage.local;
@@ -35,18 +36,14 @@
     if (enterDown && Date.now() - since < 1500) return void setTimeout(leave, 20, m, since);
     setTimeout(send, 20, m);
   };
-  const shut = () => leave({ type: 'close' });
+  const shut = () => { if (S.lib) { S.pid = null; send({ type: 'select', id: null }); home(true); } else leave({ type: 'close' }); };
   const close = () => { if (S.drawer) home(); else shut(); };
-  const settings = () => { if (S.drawer) location.href = 'options.html#drawer'; else send({ type: 'settings' }); };
+  const settings = () => { if (S.drawer && !S.lib) location.href = 'options.html#drawer'; else send({ type: 'settings' }); };
   const head = (title, back = S.drawer ? () => home() : null) => h('div', { className: 'head' }, back && h('button', { className: 'btn', onclick: back }, 'Back'), h('h1', {}, title), h('span', { className: 'sp' }), h('button', { className: 'x', title: 'Close', 'aria-label': 'Close', onclick: shut }, '×'));
 
   // ---------- reference store: a small cache so repeat lookups are instant ----------
   const base = (x) => x.m || S.items.get(Refs.idOf(x)) || { title: x.d, DOI: x.d };
-  function merged(x) {
-    const it = { ...base(x), ...(x.e || {}) };
-    for (const k in it) if (it[k] === null) delete it[k];
-    return it;
-  }
+  const merged = (x) => Lib.merged(x, base(x));
   async function remember(it, used, slim) {
     if (!it.DOI) return;
     S.items.set('doi:' + it.DOI, it);
@@ -74,7 +71,13 @@
     const m = new Map(); for (const c of cites) for (const x of c.i) { const k = Refs.idOf(x), o = m.get(k); if (!o || (x.t || 0) > (o.t || 0)) m.set(k, bare(x)); }
     await store.set({ [seenKey()]: [...m.values()] });
   }
-  const bare = (x) => x.d ? { d: x.d, ...(x.e ? { e: x.e, t: x.t } : {}) } : { m: x.m, ...(x.t ? { t: x.t } : {}) };
+  const bare = Lib.bare;
+  // The library page lists Docs from these notes.
+  async function noteLib(cites, name, style) {
+    const k = Lib.key(ctx);
+    if (!cites.length && !S.lib && !(await store.get(k))[k]) return;
+    await store.set({ [k]: Lib.entry(ctx, name, style, cites) });
+  }
   const matches = (it, words) => { const t = (Refs.plain(it.title) + ' ' + (it.author || []).map((a) => a.family || a.literal).join(' ') + ' ' + Refs.year(it) + ' ' + Refs.plain(it['container-title'] || '')).toLowerCase(); return words.every((w) => t.includes(w)); };
   async function mineFor(q) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean), seen = (await store.get(seenKey()))[seenKey()] || [];
@@ -90,7 +93,7 @@
   }
 
   // ---------- citing ----------
-  const authors = (it) => { const a = (it.author || it.editor || []).map((x) => x.family || x.literal); return a.length > 3 ? a.slice(0, 3).join(', ') + ' et al.' : a.join(', ') || 'No author'; };
+  const authors = Lib.authors;
   let input, list, chipBar, spin, timer, ctl, seq = 0, enterWaiting = false;
 
   function citeView(text) {
@@ -155,7 +158,7 @@
       if (split && mine !== sec) { sec = mine; kids.push(h('div', { className: 'sec' }, sec)); }
       kids.push(h('button', { className: 'row' + (i === S.on ? ' on' : '') + (it._under ? ' under' : ''), role: 'option', tabIndex: -1, onmousemove: () => { if (S.on !== i) { S.on = i; mark(); } }, onclick: (e) => choose(it, e.shiftKey || S.chips.length > 0 || !!S.editing) },
         !it._under && h('b', {}, Refs.plain(it.title)),
-        h('small', {}, it._under && h('span', { className: 'tag warn' }, it._under), !it._under && it.type === 'article' && h('span', { className: 'tag warn' }, 'Preprint'), (it.type === 'book' || it.type === 'chapter') && h('span', { className: 'tag' }, it.type === 'book' ? 'Book' : 'Chapter'), [authors(it), Refs.year(it), Refs.plain(it['container-title'] || it.publisher || '')].filter(Boolean).join(' · ')),
+        h('small', {}, !it.issued && h('span', { className: 'tag warn' }, 'No year'), it._under && h('span', { className: 'tag warn' }, it._under), !it._under && it.type === 'article' && h('span', { className: 'tag warn' }, 'Preprint'), (it.type === 'book' || it.type === 'chapter') && h('span', { className: 'tag' }, it.type === 'book' ? 'Book' : 'Chapter'), [authors(it), Refs.year(it), Refs.plain(it['container-title'] || it.publisher || '')].filter(Boolean).join(' · ')),
         h('span', { className: 'with', title: 'Shift+Enter', onclick: (e) => { e.stopPropagation(); choose(it, true); } }, '⇧↵ Cite with options')));
     });
     if (!kids.length && none) kids.push(h('div', { className: 'empty' + (bad ? ' err' : '') }, none));
@@ -211,7 +214,8 @@
     finish.sent = true;
     const seen = (await store.get(seenKey()))[seenKey()] || [];
     await noteSeen([{ i: seen }, c]);
-    leave({ type: 'insert', html: a.outerHTML, text });
+    const had = await saved(); if (had) await keep(had.concat({ url, text, before: '', note: 0 }));
+    leave({ type: 'insert', html: a.outerHTML, text, ...(c.o === 'n' ? {} : { mark: { url, key: Refs.parse(url).n, marks: marksKey() } }) });
     if (S.drawer) { Object.assign(S, { chips: [], sel: null, how: '', own: '' }); home(true); setTimeout(() => { finish.sent = false; }, 400); }
   }
   // Save a citation you clicked: only that one changes, unless the new form alters the numbering or the list.
@@ -225,7 +229,9 @@
       if (next.f) return formatDoc(d, false, true);
       await ensure([next]);
       const text = Refs.placeholder(next, merged), at = d.cites.indexOf(same[0]);
-      await script('write', { expect: d.cites.map((c) => c.url), updates: { [at]: { url: Refs.encode(next, merged(next.i[0])), segs: [{ t: text }] } } });
+      const updates = { [at]: { url: Refs.encode(next, merged(next.i[0])), segs: [{ t: text }] } };
+      await script('write', { expect: d.cites.map((c) => c.url), updates }); await wrote(d, updates);
+      await noteLib(d.cites.filter((c) => c.cite).map((c) => c.cite), d.name, await chosen(d) ? await Fmt.styleTitle(await styleFor(d)) : '');
       close();
     } catch (e) { problem(e); }
   }
@@ -314,23 +320,35 @@
   }
 
   // ---------- talking to the Doc ----------
-  const script = (action, extra) => new Promise((ok, no) => chrome.runtime.sendMessage({ type: 'script', authuser: ctx.authuser, payload: { action, docId: ctx.docId, tab: ctx.tab, ...extra } }, (r) => {
+  const script = (action, extra, more) => new Promise((ok, no) => chrome.runtime.sendMessage({ type: 'script', authuser: ctx.authuser, ...more, payload: { action, docId: ctx.docId, tab: ctx.tab, ...extra } }, (r) => {
     if (chrome.runtime.lastError || !r) return no(Object.assign(new Error('The extension was updated. Reload this Doc and try again.'), { code: 'reload' }));
     r.ok ? ok(r) : no(Object.assign(new Error(r.error), { code: r.code }));
   }));
   async function readDoc() {
     const d = await script('read');
-    d.cites.forEach((c) => { c.cite = Refs.parse(c.url); });
+    await keep(d.cites);
     return d;
   }
+  // The citations as last read or written, so the sidebar can open without asking Google.
+  const citesKey = () => 'cites' + Lib.key(ctx).slice(3);
+  function label_(list) {
+    const seen = {};
+    list.forEach((c, i) => { c.cite = Refs.parse(c.url); c.at = i; if (c.cite) { const n = c.cite.n, k = seen[n] = (seen[n] || 0) + 1; c.key = k > 1 ? n + '.' + k : n; } });
+    return list;
+  }
+  async function keep(list) { label_(list); await store.set({ [citesKey()]: list.map((c) => ({ u: c.url, t: c.text, b: c.before, n: c.note })) }); }
+  async function saved() { const v = (await store.get(citesKey()))[citesKey()]; return v ? label_(v.map((c) => ({ url: c.u, text: c.t, before: c.b || '', note: c.n }))) : null; }
+  /** After a write: what each citation now says, without reading the Doc again. */
+  function wrote(d, updates) { for (const i in updates) { d.cites[i].url = updates[i].url; d.cites[i].text = Fmt.segText(updates[i].segs); } if (S.drawer) D.cites = d.cites.filter((c) => c.cite); return keep(d.cites); }
   const docKey = () => 'doc:' + ctx.docId + ':' + ctx.tab;
+  const chosen = async (d) => d.style || (await store.get(docKey()))[docKey()]; // empty until this Doc is formatted
   async function styleFor(d) {
     const g = await store.get([docKey(), 'lastStyle']);
     return g[docKey()] || (d && d.style) || g.lastStyle || 'apa';
   }
   function working(t) { show(head(t), h('div', { className: 'pad' }, h('div', { className: 'spin' }))); }
   function problem(e) {
-    if (e.message === 'Unknown request.') return show(head('Update your Google script'), h('div', { className: 'pad' }, h('p', {}, 'Linking typed citations needs the new version of the script. Everything else keeps working without it.'), h('p', { className: 'note' }, 'Settings has the steps. It takes about a minute, and the web app address stays the same.'), h('button', { className: 'btn go', onclick: settings }, 'Open settings')));
+    if (e.message === 'Unknown request.') return show(head('Update your Google script'), h('div', { className: 'pad' }, h('p', {}, 'This needs the new version of the script. Everything else keeps working without it.'), h('p', { className: 'note' }, 'Settings has the steps. It takes about a minute, and the web app address stays the same.'), h('button', { className: 'btn go', onclick: settings }, 'Open settings')));
     const setup = ['setup', 'signin', 'key', 'network'].includes(e.code);
     show(head(e.code === 'setup' ? 'One-time setup needed' : 'That didn’t work'), h('div', { className: 'pad' }, h('p', {}, e.message), h('p', { className: 'note' }, e.code === 'setup' ? 'Inserting citations already works. Formatting and the reference list need your own Google script, which takes a few minutes to connect.' : 'Nothing in your Doc was changed.'), setup && h('button', { className: 'btn go', onclick: settings }, 'Open settings')));
   }
@@ -341,6 +359,7 @@
       working('Formatting citations…');
       d = d || await readDoc();
       const good = d.cites.filter((c) => c.cite);
+      if (edited && !(await chosen(d))) return firstStyle(d, quiet);
       if (!good.length) return show(head('No citations yet'), h('div', { className: 'pad' }, h('p', {}, 'Insert a citation first, then format.')));
       const missing = new Set(await ensure(good.map((c) => c.cite)));
       // The newest correction to a paper applies everywhere it is cited.
@@ -374,10 +393,13 @@
       let r;
       try { r = await script('write', { expect: d.cites.map((c) => c.url), updates, bib }); }
       catch (e) { if (e.code === 'changed' && !again && !edited) return formatDoc(null, true, quiet); if (e.code === 'changed') e.message = 'The Doc was edited while this was being saved. Try again.'; throw e; }
-      await store.set({ [docKey()]: id }); await noteSeen(good.map((c) => c.cite));
+      await wrote(d, updates); S.pending = null; await store.set({ [docKey()]: id }); await noteSeen(good.map((c) => c.cite)); await noteLib(good.map((c) => c.cite), d.name, style.title);
+      autoMarks(); // new citations are ready to jump to as well
       if (quiet && !missing.size) return close();
       const titles = [...items.values()].filter((it) => Refs.looksTitleCase(it.title)).length;
+      const undated = [...items.values()].filter((it) => !it.issued).length;
       const lost = [...missing], notes = [];
+      if (undated) notes.push(h('p', {}, undated + (undated === 1 ? ' paper has' : ' papers have') + ' no year in the online record. ', h('button', { className: 'link', onclick: () => listView('refs') }, 'Add it')));
       if (lost.length) notes.push(h('p', { className: 'err' }, 'No record found for ' + lost.join(', ') + '. Those citations were left as they are and are not in the list.'));
       if (out.isNote && use.some((c) => !c.note && c.cite.o !== 'n')) notes.push(h('p', {}, 'This style puts citations in footnotes. Some of yours are in the main text, so add footnotes in Docs and place those citations there.'));
       if (titles) notes.push(h('p', {}, titles + (titles === 1 ? ' title looks' : ' titles look') + ' like Title Case. APA and many other styles want sentence case. ', h('button', { className: 'link', onclick: () => listView('refs') }, 'Check titles')));
@@ -387,12 +409,20 @@
     } catch (e) { problem(e); }
   }
 
+  // Saving an edit restyles the whole Doc, so the first time you choose the style yourself.
+  async function firstStyle(d, quiet) {
+    const id = await styleFor(d), title = await Fmt.styleTitle(id);
+    S.pending = d;
+    show(head('Choose a style first'), h('div', { className: 'pad' }, h('p', {}, 'This Doc hasn’t been formatted yet. Saving your change puts all its citations and the reference list in one style.'), h('p', { className: 'note' }, 'Nothing is saved until you choose.'),
+      h('div', { className: 'pick' }, h('button', { className: 'btn go', onclick: async () => { await store.set({ [docKey()]: id }); formatDoc(d, false, quiet); } }, 'Use ' + title), h('button', { className: 'btn', onclick: styleView }, 'Another style'), h('button', { className: 'btn', onclick: close }, 'Cancel'))));
+  }
+
   // ---------- style picker ----------
   async function styleView() {
     const now = await styleFor(null);
     let hits = [], on = 0;
     const box = h('div', { className: 'scroll' });
-    const pickIt = async (id) => { await store.set({ [docKey()]: id, lastStyle: id }); const { scriptUrl } = await store.get('scriptUrl'); if (scriptUrl) formatDoc(); else problem({ code: 'setup', message: 'The style is saved for this Doc.' }); };
+    const pickIt = async (id) => { await store.set({ [docKey()]: id, lastStyle: id }); const { scriptUrl } = await store.get('scriptUrl'); if (scriptUrl) formatDoc(S.pending || undefined); else problem({ code: 'setup', message: 'The style is saved for this Doc.' }); };
     const paintRows = () => { box.replaceChildren(...hits.map((s, i) => h('button', { className: 'row' + (i === on ? ' on' : ''), onclick: () => pickIt(s[0]), onmousemove: () => { on = i; [...box.children].forEach((c, j) => c.classList.toggle('on', j === i)); } }, h('b', {}, s[1]), h('small', {}, s[0] === now && h('span', { className: 'tag' }, 'In use'), s[2] ? 'Same format as ' + s[2] : ''))), ...(hits.length ? [] : [h('div', { className: 'empty' }, 'No style with that name. Try the publisher, or add a .csl file in Settings.')])); fit(); };
     const q = h('input', { type: 'text', placeholder: 'Journal or style name', 'aria-label': 'Journal or style name', spellcheck: false, oninput: async () => { const v = q.value; const r = await Fmt.findStyles(v); if (v === q.value) { hits = r; on = 0; paintRows(); box.scrollTop = 0; } }, onkeydown: (e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); on = Math.max(0, Math.min(hits.length - 1, on + (e.key === 'ArrowDown' ? 1 : -1))); paintRows(); box.children[on].scrollIntoView({ block: 'nearest' }); } if (e.key === 'Enter' && hits[on]) pickIt(hits[on][0]); } });
     show(S.drawer && head('Citation style'), h('div', { className: 'search' }, q), box); q.focus();
@@ -409,8 +439,8 @@
         for (const c of cites) for (const x of c.cite.i) { const k = Refs.idOf(x), o = refs.get(k); if (!o || (x.t || 0) > (o.t || 0)) refs.set(k, x); }
         const rows = which === 'cites'
           ? cites.map((c) => h('button', { className: 'row', onclick: () => editCite(c) }, h('b', {}, c.cite.o === 'n' ? Refs.placeholder(c.cite, merged) : c.text), h('small', {}, c.before.trim() ? '…' + c.before.trim().slice(-55) : 'Start of paragraph')))
-          : [...refs.values()].map((x) => ({ x, it: merged(x), bad: Refs.looksTitleCase(merged(x).title) })).sort((a, b) => b.bad - a.bad || Refs.who(a.it).localeCompare(Refs.who(b.it)))
-            .map(({ x, it, bad }) => h('button', { className: 'row', onclick: () => form(x, (saved) => { if (saved) dirty = true; paint('refs'); }) }, h('b', {}, Refs.plain(it.title)), h('small', {}, bad && h('span', { className: 'tag warn' }, 'Title Case?'), [authors(it), Refs.year(it), Refs.plain(it['container-title'] || '')].filter(Boolean).join(' · '))));
+          : [...refs.values()].map((x) => ({ x, it: merged(x), bad: Refs.looksTitleCase(merged(x).title) || !merged(x).issued })).sort((a, b) => b.bad - a.bad || Refs.who(a.it).localeCompare(Refs.who(b.it)))
+            .map(({ x, it, bad }) => h('button', { className: 'row', onclick: () => form(x, (saved) => { if (saved) dirty = true; paint('refs'); }) }, h('b', {}, Refs.plain(it.title)), h('small', {}, bad && h('span', { className: 'tag warn' }, it.issued ? 'Title Case?' : 'No year'), [authors(it), Refs.year(it), Refs.plain(it['container-title'] || '')].filter(Boolean).join(' · '))));
         show(head('In this Doc'), h('div', { className: 'tabs', role: 'tablist' }, [['cites', 'Citations (' + cites.length + ')'], ['refs', 'Papers (' + refs.size + ')']].map(([k, l]) => h('button', { role: 'tab', 'aria-selected': String(k === which), onclick: () => paint(k) }, l))),
           h('div', { className: 'scroll' }, rows.length ? rows : h('div', { className: 'empty' }, 'No citations in this Doc yet.')),
           dirty && h('div', { className: 'foot' }, h('span', { className: 'sp' }), h('button', { className: 'btn go', onclick: () => formatDoc(S.doc) }, 'Save and format')));
@@ -422,39 +452,120 @@
   // ---------- the drawer's first page ----------
   const D = { cites: null, style: null, busy: false, error: null, turn: 0 };
   function docPapers() {
-    const refs = new Map();
-    for (const c of (D.cites || [])) for (const x of c.cite.i) { const k = Refs.idOf(x), o = refs.get(k); const cnt = c.cite.o === 'n' ? 0 : 1; if (!o) refs.set(k, { x, n: cnt }); else { o.n += cnt; if ((x.t || 0) > (o.x.t || 0)) o.x = x; } }
-    return [...refs.values()].map((r) => ({ ...r, it: merged(r.x) })).sort((a, b) => Refs.who(a.it).localeCompare(Refs.who(b.it)) || Refs.year(a.it).localeCompare(Refs.year(b.it)));
+    return Lib.papers((D.cites || []).map((c) => c.cite)).map((r) => ({ ...r, it: merged(r.x) })).sort((a, b) => Refs.who(a.it).localeCompare(Refs.who(b.it)) || Refs.year(a.it).localeCompare(Refs.year(b.it)));
   }
   function home(quiet) {
-    Object.assign(S, { chips: [], sel: null, how: '', own: '', card: false, editing: null, doc: null });
-    paintHome();
-    if (!quiet) refresh();
+    Object.assign(S, { chips: [], sel: null, how: '', own: '', card: false, editing: null, doc: null, pending: null });
+    if (S.lib) paintPaper(); else paintHome();
+    open_(S.lib && !quiet);
   }
+  // Opening shows the saved list. The Doc itself is read only if there is none, and by the library page to check.
+  async function open_(check, wait) {
+    const at = ctx, list = await saved(); if (at !== ctx) return;
+    if (list) {
+      const cites = list.filter((c) => c.cite); try { await ensure(cites.map((c) => c.cite)); } catch (e) { /* offline: DOIs stand in */ }
+      if (at !== ctx || D.busy) return;
+      D.cites = cites; D.error = null; D.style = await Fmt.styleTitle(await styleFor(null)); repaint();
+    }
+    const set = await store.get(['marksOff', 'flags']); J.off = !!set.marksOff; J.flags = !!set.flags; const { ids, drop } = await marks(); J.all = drop.concat(Object.values(ids)); J.any = J.all.length > 0; repaint();
+    if (J.off && J.any && !J.id && S.drawer && !S.lib) dropMarks().catch(() => {});
+    if (!list || check) refresh(); else if (!wait) autoMarks();
+  }
+  // A citation was just inserted. It is in the saved list already, unless this Doc has never been read.
+  async function added(m) {
+    if (await saved()) return open_(false, true); // its marker comes once Google has saved it
+    const cite = Refs.parse(m.url); if (!cite) return;
+    try { await ensure([cite]); } catch (e) { return; }
+    D.cites = (D.cites || []).concat({ cite, url: m.url, text: m.text, before: '', at: -1, key: cite.n }); repaint();
+  }
+  const repaint = () => { if (S.view === 'home') paintHome(); else if (S.view === 'paper') paintPaper(); };
   async function refresh() {
     const my = ++D.turn;
-    if (!(await store.get('scriptUrl')).scriptUrl) { D.error = 'setup'; D.style = await Fmt.styleTitle(await styleFor(null)); if (S.view === 'home') paintHome(); return; }
-    D.busy = true; if (S.view === 'home') paintHome();
+    if (!(await store.get('scriptUrl')).scriptUrl) { D.error = 'setup'; D.style = await Fmt.styleTitle(await styleFor(null)); repaint(); return; }
+    D.busy = true; repaint();
     try {
       const d = await readDoc(), cites = d.cites.filter((c) => c.cite);
       await ensure(cites.map((c) => c.cite));
       const st = await Fmt.styleTitle(await styleFor(d));
       if (my !== D.turn) return;
-      Object.assign(D, { cites, style: st, error: null }); await noteSeen(cites.map((c) => c.cite));
+      Object.assign(D, { cites, style: st, error: null }); await noteSeen(cites.map((c) => c.cite)); await noteLib(cites.map((c) => c.cite), d.name, await chosen(d) ? st : '');
+      autoMarks();
     } catch (e) { if (my !== D.turn) return; D.error = e; }
     D.busy = false;
-    if (S.view === 'home') paintHome();
+    repaint();
   }
-  function again(x, options) { Object.assign(S, { chips: [bare(x)], how: '', own: '', editing: null }); if (options) { S.sel = 0; citeView(''); } else finish(); }
+  // Click a paper to go to it in the Doc. Each further click goes to its next citation.
+  // Google Docs can only go to its own markers, so the first click in a Doc puts a bookmark at every citation.
+  // From then on a click needs no script. Settings can have them taken out when the sidebar closes.
+  const J = { id: null, k: 0, note: '', turn: 0, any: false };
+  const marksKey = () => 'spots' + Lib.key(ctx).slice(3);
+  async function marks() { // { citation: bookmark }; the version before kept a plain list
+    const old = 'marks:' + ctx.docId + ':' + ctx.tab, g = await store.get([marksKey(), old]);
+    return { ids: g[marksKey()] || {}, drop: g[old] || [] };
+  }
+  const setMarks = async (payload) => {
+    await script('mark', payload, { marks: marksKey() });
+    await store.remove('marks:' + ctx.docId + ':' + ctx.tab); // the older version's list
+    J.all = Object.values((await marks()).ids); J.any = J.all.length > 0; repaint();
+  };
+  let line = Promise.resolve(); // one bookmark job at a time
+  const inLine = (job) => { const p = line.then(job); line = p.catch(() => {}); return p; };
+  const inText = () => (D.cites || []).filter((c) => c.url && c.cite.o !== 'n');
+  /** Bookmarks for citations that have none yet; those of deleted citations go. */
+  const addMarks = (anew) => inLine(async () => {
+    const m = await marks(), ids = anew ? {} : m.ids, drop = anew ? m.drop.concat(Object.values(m.ids)) : m.drop, all = inText(), keys = new Set(all.map((c) => c.key));
+    const want = all.filter((c) => !ids[c.key]).map((c) => ({ at: c.at, url: c.url, key: c.key }));
+    for (const k in ids) if (!keys.has(k)) drop.push(ids[k]);
+    if (want.length) await setMarks({ drop, want });
+  });
+  const dropMarks = () => inLine(async () => { const { ids, drop } = await marks(); drop.push(...Object.values(ids)); if (drop.length) await setMarks({ drop }); });
+  // In the background, whenever the sidebar has a list: every citation without a marker gets one.
+  // Not in a Doc whose bookmarks you removed yourself, until you click a paper there again.
+  const noKey = () => 'nospots' + Lib.key(ctx).slice(3);
+  async function autoMarks() {
+    if (!S.drawer || S.lib || J.off || (await store.get(noKey()))[noKey()]) return;
+    addMarks().catch(() => {}); // a click tries again, and says what is wrong
+  }
+  async function jumpTo(x, same) {
+    const id = Refs.idOf(x), mine = inText().filter((c) => c.cite.i.some((y) => Refs.idOf(y) === id)), my = ++J.turn;
+    const say = (t) => { J.note = t; if (S.view === 'home') paintHome(); };
+    if (!same) J.k = J.id === id ? (J.k + 1) % (mine.length || 1) : 0;
+    J.id = id;
+    if (!mine.length) return say(D.cites ? 'Only in the reference list' : 'Still reading the Doc');
+    try {
+      let { ids } = await marks(), known = !same; // after a second try, don't start over again
+      const c = mine[J.k];
+      if (!ids[c.key]) {
+        known = false; say(Object.keys(ids).length ? 'Going there…' : 'Getting this Doc ready for jumps. Only needed once…');
+        await store.remove(noKey()); await addMarks(); ids = (await marks()).ids;
+        if (my !== J.turn) return;
+      }
+      if (!ids[c.key]) { say('I couldn’t find it, so the list was refreshed. Click to try again'); return refresh(); }
+      say(mine.length > 1 ? 'Showing ' + (J.k + 1) + ' of ' + mine.length + '. Click for the next' : 'Showing in the Doc');
+      J.last = { x, key: c.key };
+      send({ type: 'jump', mark: ids[c.key], known });
+    } catch (e) { if (my !== J.turn) return; J.id = null; problem(e); }
+  }
+  // Bookmarks can get lost, for example when a paragraph is cut and pasted. Then put them all again.
+  async function jumped(m) {
+    if (m.ok || !J.last) return;
+    if (!m.known) { J.note = 'Google Docs didn’t move. You may already be there'; if (S.view === 'home') paintHome(); return; }
+    try {
+      J.note = 'Going there…'; if (S.view === 'home') paintHome();
+      await addMarks(true);
+      jumpTo(J.last.x, true);
+    } catch (e) { problem(e); }
+  }
+  addEventListener('pagehide', () => { if (ctx && J.off && J.any && !S.lib) chrome.runtime.sendMessage({ type: 'script', authuser: ctx.authuser, marks: marksKey(), payload: { action: 'mark', docId: ctx.docId, tab: ctx.tab, drop: J.all } }); });
   function paintHome() {
     const old = app.querySelector('.docs-list'), top = old ? old.scrollTop : 0, papers = docPapers();
     const q = h('input', { type: 'text', placeholder: 'Keywords, author, or DOI', 'aria-label': 'Search for a paper', spellcheck: false, autocomplete: 'off', oninput: () => { if (q.value.trim()) citeView(q.value); } });
     const menu = h('div', { className: 'menu', role: 'menu', hidden: true }, [
       ['Link typed citations', scanView], ['Edit citations', () => listView('cites')], ['Put reference list at the cursor', () => send({ type: 'here' })],
-      ['Export references', exportView], ['Unformat citations', unformatView], ['Remove citation links', stripView], ['Settings', settings]
-    ].map(([l, f]) => h('button', { role: 'menuitem', onclick: () => { menu.hidden = true; f(); } }, l)));
-    const rows = papers.map(({ x, it, n }) => h('div', { className: 'paper' },
-      h('button', { className: 'row', title: 'Cite this again at the cursor. Shift-click for options.', onclick: (e) => again(x, e.shiftKey) }, h('b', {}, Refs.plain(it.title)), h('small', {}, authors(it)), h('small', {}, [Refs.plain(it['container-title'] || it.publisher || ''), Refs.year(it), n > 1 ? 'cited ' + n + ' times' : n ? '' : 'reference list only'].filter(Boolean).join(' · '))),
+      ['Export references', exportView], ['Open the library', () => chrome.runtime.sendMessage({ type: 'library', doc: ctx })], ['Unformat citations', unformatView], ['Remove citation links', stripView], J.any && ['Remove jump bookmarks', async () => { try { working('Removing the bookmarks…'); await store.set({ [noKey()]: true }); await dropMarks(); J.id = null; home(); } catch (e) { problem(e); } }], ['Settings', settings]
+    ].filter(Boolean).map(([l, f]) => h('button', { role: 'menuitem', onclick: () => { menu.hidden = true; f(); } }, l)));
+    const rows = papers.map(({ x, it, n }) => h('div', { className: 'paper' + (Refs.idOf(x) === J.id ? ' at' : '') },
+      h('button', { className: 'row', title: 'Show where it is cited', onclick: () => jumpTo(x) }, h('b', {}, Refs.plain(it.title)), h('small', {}, authors(it)), h('small', {}, [Refs.plain(it['container-title'] || it.publisher || ''), Refs.year(it), n > 1 ? 'cited ' + n + ' times' : n ? '' : 'reference list only'].filter(Boolean).join(' · ')), Refs.idOf(x) === J.id && J.note && h('small', { className: 'where', role: 'status' }, J.note)),
       h('button', { className: 'link', 'aria-label': 'Edit ' + Refs.plain(it.title).slice(0, 60), onclick: () => editPaper(x) }, 'Edit')));
     const note = D.error === 'setup' ? h('div', { className: 'empty' }, h('p', {}, 'You can insert citations now. To list and format them, connect your Google script once.'), h('button', { className: 'btn', onclick: settings }, 'Open settings'))
       : D.error && !papers.length ? h('div', { className: 'empty err' }, D.error.message)
@@ -462,7 +573,7 @@
     app.replaceChildren(
       h('div', { className: 'head' }, h('img', { src: 'icons/48.png', alt: '', width: 24, height: 24 }), h('h1', {}, 'CiteStack'), h('span', { className: 'sp' }), h('button', { className: 'x', title: 'Close', 'aria-label': 'Close sidebar', onclick: shut }, '×')),
       h('div', { className: 'search box' }, q),
-      h('div', { className: 'sub' }, h('span', {}, 'In this Doc' + (papers.length ? ' (' + papers.length + ')' : '')), h('span', { className: 'sp' }), D.busy ? h('span', { className: 'spin' }) : h('button', { className: 'link', onclick: refresh }, 'Refresh')),
+      h('div', { className: 'sub' }, h('span', {}, 'In this Doc' + (papers.length ? ' (' + papers.length + ')' : '')), h('span', { className: 'sp' }), D.busy ? h('span', { className: 'spin' }) : [J.any && h('button', { className: 'link', title: 'The blue bookmark flags beside your citations', onclick: async () => { J.flags = !J.flags; await store.set({ flags: J.flags }); paintHome(); } }, J.flags ? 'Hide flags' : 'Show flags'), h('button', { className: 'link', title: 'Read the Doc again', onclick: refresh }, 'Refresh')]),
       h('div', { className: 'scroll docs-list' }, note || rows),
       h('div', { className: 'dock' }, menu,
         h('div', { className: 'pair' }, h('button', { className: 'btn style', title: D.style || '', onclick: styleView }, h('span', {}, D.style || 'Citation style')), h('button', { className: 'btn', 'aria-haspopup': 'menu', onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) menu.querySelector('button').focus(); } }, 'More')),
@@ -480,6 +591,52 @@
       const mine = d.cites.filter((c) => c.cite).flatMap((c) => c.cite.i).filter((y) => Refs.idOf(y) === Refs.idOf(x)).sort((a, b) => (b.t || 0) - (a.t || 0))[0];
       if (!mine) return home();
       form(mine, (saved) => { if (saved) formatDoc(d); else home(true); });
+    } catch (e) { problem(e); }
+  }
+
+  // ---------- one paper, on the library page ----------
+  function paintPaper() {
+    const p = S.pid && docPapers().find((y) => Refs.idOf(y.x) === S.pid), old = app.querySelector('.hub'), top = old ? old.scrollTop : 0;
+    const err = D.error && (D.error === 'setup' ? 'Connect your Google script first. Settings has the steps.' : D.error.message);
+    if (!p) {
+      show(h('div', { className: 'empty hub' }, D.busy || (!D.cites && !err) ? h('p', {}, 'Reading the Doc…') : err ? [h('p', { className: 'err' }, err), h('p', {}, 'Nothing in your Doc was changed.'), h('div', { className: 'pick' }, h('button', { className: 'btn', onclick: refresh }, 'Try again'), h('button', { className: 'btn', onclick: settings }, 'Settings'))]
+        : !D.cites.length ? [h('p', {}, 'No linked citations in this Doc yet.'), h('p', {}, 'If its citations are plain text, CiteStack can find them and link them to the reference list.'), h('button', { className: 'btn go', onclick: scanView }, 'Link typed citations')]
+          : h('p', {}, S.pid ? 'This paper is no longer cited in the Doc.' : 'Choose a paper to see its details and everywhere it is cited.')));
+      S.view = 'paper'; return;
+    }
+    const { x, it } = p, mine = D.cites.filter((c) => c.cite.i.some((y) => Refs.idOf(y) === S.pid));
+    const where = [Refs.plain(it['container-title'] || it.publisher || ''), Refs.year(it), it.volume && it.volume + (it.issue ? '(' + it.issue + ')' : ''), it.page].filter(Boolean).join(', ');
+    show(h('div', { className: 'head' }, h('span', { className: 'sp' }), D.busy && h('span', { className: 'spin', title: 'Reading the Doc' }), h('button', { className: 'x', title: 'Close', 'aria-label': 'Close paper', onclick: shut }, '×')),
+      h('div', { className: 'scroll hub' }, h('div', { className: 'about' }, h('h1', {}, Refs.plain(it.title)), h('p', {}, (it.author || it.editor || []).map((a) => a.literal || [a.given, a.family].filter(Boolean).join(' ')).join(', ') || 'No author'), h('p', { className: 'note' }, where),
+        it.DOI && h('p', {}, h('a', { className: 'link', href: Refs.doiUrl(it.DOI), target: '_blank', rel: 'noopener' }, it.DOI)),
+        Lib.flag(it) && h('p', {}, h('span', { className: 'tag warn' }, Lib.flag(it)), { 'No year': 'The online record has no year.', 'Title Case?': 'Many styles want sentence case.', Preprint: 'Check for a published version.' }[Lib.flag(it)]),
+        h('div', { className: 'pick' }, h('button', { className: 'btn go', onclick: () => editPaper(x) }, 'Edit details'), h('button', { className: 'btn', onclick: () => swapView(p) }, 'Replace paper'))),
+      h('div', { className: 'sec' }, 'Cited ' + (mine.length === 1 ? 'once' : mine.length + ' times') + '. Click ' + (mine.length === 1 ? 'it' : 'one') + ' to change its page or wording.'),
+      mine.map((c) => h('button', { className: 'row', onclick: () => { S.doc = null; editCite(c, true); } }, h('span', { className: 'ctx' }, c.before.trim() && (c.before.length > 55 ? '…' : '') + c.before.trim().slice(-55) + ' ', h('b', {}, c.cite.o === 'n' ? Refs.placeholder(c.cite, merged) : c.text)), c.note ? h('small', {}, 'Footnote ' + c.note) : c.cite.o === 'n' ? h('small', {}, 'Reference list only') : '')),
+      err && h('p', { className: 'empty err' }, err)));
+    S.view = 'paper'; app.querySelector('.hub').scrollTop = top;
+  }
+  // Swap one paper for another everywhere this Doc cites it.
+  function swapView(p) {
+    finder('Replace with…', () => home(true), '', (it) => {
+      const n = D.cites.filter((c) => c.cite.i.some((y) => Refs.idOf(y) === S.pid)), pages = n.some((c) => c.cite.i.some((y) => y.p && Refs.idOf(y) === S.pid));
+      if ('doi:' + it.DOI === S.pid) return home(true);
+      show(head('Replace this paper?', () => swapView(p)), h('div', { className: 'pad' }, h('p', { className: 'note' }, 'Now'), h('p', {}, h('b', {}, Refs.plain(p.it.title)), ' (' + Refs.who(p.it) + ', ' + Refs.year(p.it) + ')'), h('p', { className: 'note' }, 'New'), h('p', {}, h('b', {}, Refs.plain(it.title)), ' (' + Refs.who(it) + ', ' + Refs.year(it) + ')'),
+        h('p', {}, 'This changes ' + n.length + (n.length === 1 ? ' citation' : ' citations') + ' and the reference list in the Doc.' + (pages ? ' Page numbers stay as they are, so check them.' : '')), h('button', { className: 'btn go', onclick: () => swap(S.pid, it.DOI) }, 'Replace')));
+    });
+  }
+  async function swap(from, doi) {
+    try {
+      working('Replacing the paper…');
+      const d = await readDoc(), to = 'doi:' + doi; let n = 0;
+      for (const c of d.cites) {
+        if (!c.cite || !c.cite.i.some((y) => Refs.idOf(y) === from)) continue;
+        const has = c.cite.i.some((y) => Refs.idOf(y) === to); n++;
+        c.cite.i = c.cite.i.flatMap((y) => Refs.idOf(y) !== from ? [y] : has ? [] : [{ d: doi, ...Object.fromEntries(['p', 'a', 'z', 's'].filter((k) => y[k]).map((k) => [k, y[k]])) }]);
+      }
+      if (!n) return home();
+      S.pid = to; send({ type: 'select', id: to });
+      await formatDoc(d);
     } catch (e) { problem(e); }
   }
 
@@ -510,7 +667,7 @@
         const { f, ...cite } = c.cite, text = Refs.placeholder(cite, merged);
         updates[i] = { url: Refs.encode(cite, merged(cite.i[0])), segs: [{ t: text }], gap: !c.note }; n++;
       });
-      if (n) await script('write', { expect: d.cites.map((c) => c.url), updates });
+      if (n) { await script('write', { expect: d.cites.map((c) => c.url), updates }); await wrote(d, updates); }
       show(head('Done'), h('div', { className: 'pad' }, h('p', {}, n + (n === 1 ? ' citation is' : ' citations are') + ' unformatted.'), h('button', { className: 'btn go', onclick: close }, 'Close')));
     } catch (e) { problem(e); }
   }
@@ -536,7 +693,7 @@
         if (e.list && e.t) { add(0, e.t.length, null, true); if (e.list !== 'extra') { const m = e.t.match(/https?:\/\/\S+$/); if (m) add(m.index, e.t.length, m[0]); } }
       });
       const r = await script('link', { count: scan.els.length, links });
-      await store.remove(seenKey()); D.cites = [];
+      await store.remove(seenKey()); D.cites = []; await keep([]); await dropMarks();
       show(head('Done'), h('div', { className: 'pad' }, h('p', {}, r.failed.length ? r.failed.length + ' links could not be removed. Run it once more.' : 'The citation links are gone. The wording is unchanged.'), h('button', { className: 'btn go', onclick: close }, 'Close')));
     } catch (e) { problem(e); }
   }
@@ -572,12 +729,13 @@
     const todo = [];
     for (const e of all) {
       const m = saved['match:' + hash(e.text)];
-      if (m && Date.now() - m.at < 30 * 864e5) { if (m.it) set(e, m.it, m.how); else fromText(e); } else todo.push(e);
+      // Misses and doubts from an older version are looked up again; settled papers are kept.
+      if (m && (m.v === 2 || (m.it && m.how === 'sure')) && Date.now() - m.at < 30 * 864e5) { if (m.it) set(e, m.it, m.how); else fromText(e); } else todo.push(e);
     }
     let n = all.length - todo.length; progress(n, all.length);
     const keep = async (e, it, how, slim) => {
       if (it) { set(e, it, how); await remember(it, false, slim); } else fromText(e);
-      await store.set({ ['match:' + hash(e.text)]: { it: it || null, how, at: Date.now() } });
+      await store.set({ ['match:' + hash(e.text)]: { it: it || null, how, v: 2, at: Date.now() } });
       progress(++n, all.length);
     };
     // A DOI in the entry settles it, unless it opens some other paper.
@@ -599,11 +757,22 @@
   }
   // No DOI agency knows it (many books, reports): use the details typed in the list.
   function fromText(e) {
-    const m = Scan.parseEntry(e.text);
+    const m = Scan.parseEntry(e.text); if (m) delete m._book;
     if (m && (m.author || m.editor) && m.issued) { e.st = 'text'; e.x = { m: { id: 'l' + hash(e.text), ...m } }; } else { e.st = 'none'; delete e.x; }
   }
 
+  // Publishers leave gaps in their records (a chapter with no year, say). Your own list fills them.
+  function fillGaps(e) {
+    if (e.own || e.st !== 'sure' || !e.x || !e.x.d) return;
+    const it = merged(e.x), had = e.x.e || {}, m = Scan.parseEntry(e.text) || {}, y = parseInt((Scan.entryYear(e.text) || '').split('/').pop(), 10), add = {};
+    const want = { 'article-journal': ['volume', 'issue', 'page'], chapter: ['page', 'publisher', 'editor'], book: ['publisher'] }[it.type] || [];
+    if (!it.issued && !('issued' in had) && y) add.issued = { 'date-parts': [[y]] };
+    for (const k of want) if (!it[k] && !(k in had) && m[k]) add[k] = m[k];
+    if (Object.keys(add).length) { e.x.e = { ...had, ...add }; e.x.t = Math.round(Date.now() / 1000); }
+  }
+
   function resolve() {
+    V.entries.forEach(fillGaps);
     const refs = [], seen = new Map(), byNum = new Map(), skip = new Set();
     V.entries.forEach((e, k) => {
       e.els.forEach((i) => skip.add(i));
@@ -654,8 +823,10 @@
         ...odd.map(paper), ...moved.map(paper)];
     const held = V.cites.filter((c) => c.why === 'paper').length;
     const sum = V.cites.length + (V.cites.length === 1 ? ' typed citation' : ' typed citations') + ' found, ' + ready.length + ' ready to link.' + (held ? ' ' + held + (held === 1 ? ' waits' : ' wait') + ' for a paper you haven’t confirmed.' : '');
+    // Numbers left as typed don't move when the rest are renumbered.
+    const loose = V.mode !== 'names' ? V.cites.length - on.length : 0;
     const box = h('div', { className: 'scroll' }, rows.length ? rows : h('div', { className: 'empty' }, tab === 'look' ? 'Nothing needs a look.' : tab === 'cites' ? 'No typed citations matched your list.' : 'No papers found.'));
-    show(head('Review before linking'), h('div', { className: 'pad tight' }, h('p', {}, sum), h('p', { className: 'note' }, 'Your Doc hasn’t changed. Linking keeps the wording as it is.')),
+    show(head('Review before linking'), h('div', { className: 'pad tight' }, h('p', {}, sum), h('p', { className: 'note' }, 'Your Doc hasn’t changed. Linking keeps the wording as it is.'), loose > 0 && h('p', { className: 'err' }, (loose === 1 ? 'One numbered citation' : loose + ' numbered citations') + ' won’t be linked. If you change the style later, they keep their old number and may point to the wrong paper.')),
       h('div', { className: 'tabs', role: 'tablist' }, [['look', 'To check (' + look_ + ')'], ['cites', 'Citations (' + ready.length + ')'], ['papers', 'Papers (' + list.length + ')']].map(([k, l]) => h('button', { role: 'tab', 'aria-selected': String(k === tab), onclick: () => { app.querySelector('.scroll').scrollTop = 0; review(k); } }, l))),
       box, h('div', { className: 'foot' }, h('span', { className: 'sp' }), h('button', { className: 'btn go', disabled: !on.length, onclick: () => linkAll(on) }, 'Link ' + on.length + (on.length === 1 ? ' citation' : ' citations'))));
     if (at) box.scrollTop = at;
@@ -663,30 +834,34 @@
 
   function paperView(e) {
     const back = () => { resolve(); review(); }, it = e.x && merged(e.x), y = yearMoved(e);
-    const mine = () => { const m = Scan.parseEntry(e.text) || { type: 'article-journal', title: e.text.slice(0, 200), author: Scan.entryAuthors(e.text) }; const x = e.st === 'text' ? e.x : { m: { id: 'l' + hash(e.text), ...m } }; form(x, (ok) => { if (ok) { e.x = x; e.st = 'text'; e.fine = true; e.left = false; back(); } else paperView(e); }); };
+    const mine = () => { const m = Scan.parseEntry(e.text) || { type: 'article-journal', title: e.text.slice(0, 200), author: Scan.entryAuthors(e.text) }; delete m._book; const x = e.st === 'text' ? e.x : { m: { id: 'l' + hash(e.text), ...m } }; form(x, (ok) => { if (ok) { e.x = x; e.st = 'text'; e.fine = true; e.left = false; back(); } else paperView(e); }); };
     show(head(e.st === 'check' ? 'Is this the paper?' : 'Paper', back), h('div', { className: 'scroll' }, h('div', { className: 'pad', style: 'padding-top:12px' },
       h('p', { className: 'note' }, 'In your list'), h('p', {}, e.raw),
       it && h('p', { className: 'note' }, e.st === 'text' ? 'Read from your list, because no online record matched' : 'Online record'), it && h('p', {}, h('strong', {}, Refs.plain(it.title)), h('br', {}), label(it), it.DOI ? h('br', {}) : '', it.DOI || ''),
       y && h('p', {}, 'Your list says ' + y[0] + '. The record gives ' + y[1] + ', the year of the printed issue, and formatting will use that. ', h('button', { className: 'link', onclick: () => { e.x.e = { ...(e.x.e || {}), issued: { 'date-parts': [[y[0]]] }, ...(y[2] ? { 'original-date': { 'date-parts': [[y[2]]] } } : {}) }; e.x.t = Math.round(Date.now() / 1000); back(); } }, 'Keep ' + y[0])),
       h('div', { className: 'pick' },
-        e.st === 'check' && h('button', { className: 'btn go', onclick: async () => { e.st = 'sure'; e.left = false; await store.set({ ['match:' + hash(e.text)]: { it: base(e.x), how: 'sure', at: Date.now() } }); back(); } }, 'Yes, use it'),
+        e.st === 'check' && h('button', { className: 'btn go', onclick: async () => { e.st = 'sure'; e.left = false; await store.set({ ['match:' + hash(e.text)]: { it: base(e.x), how: 'sure', v: 2, at: Date.now() } }); back(); } }, 'Yes, use it'),
         h('button', { className: 'btn', onclick: () => pickView(e) }, 'Find another'),
         h('button', { className: 'btn', onclick: mine }, e.st === 'text' ? 'Fix details' : 'Type the details'),
         e.st === 'text' && !e.fine && h('button', { className: 'btn', onclick: () => { e.fine = true; back(); } }, 'It’s fine'),
         !usable(e) && !e.left && h('button', { className: 'btn', onclick: () => { e.left = true; back(); } }, 'Leave as text')))));
   }
-  function pickView(e) {
+  function finder(title, back, start, onPick) {
     let my = 0, t;
-    const box = h('div', { className: 'scroll' }), draw_ = (l, none) => { box.replaceChildren(...(l.length ? l.map((it) => h('button', { className: 'row', onclick: async () => { it = { ...it }; delete it._under; const slim = it.type === 'article' || it.type === 'book'; await remember(it, false, slim); e.x = { d: it.DOI }; e.st = 'sure'; e.left = false; await store.set({ ['match:' + hash(e.text)]: { it, how: 'sure', at: Date.now() } }); resolve(); review(); } }, h('b', {}, Refs.plain(it.title)), h('small', {}, it.type === 'article' && h('span', { className: 'tag warn' }, 'Preprint'), label(it)))) : [h('div', { className: 'empty' }, none)])); fit(); };
+    const box = h('div', { className: 'scroll' }), draw_ = (l, none) => { box.replaceChildren(...(l.length ? l.map((it) => h('button', { className: 'row', onclick: async () => { it = { ...it }; delete it._under; await remember(it, false, it.type === 'article' || it.type === 'book'); onPick(it); } }, h('b', {}, Refs.plain(it.title)), h('small', {}, it.type === 'article' && h('span', { className: 'tag warn' }, 'Preprint'), label(it)))) : none ? [h('div', { className: 'empty' }, none)] : [])); fit(); };
     const go = async (v) => {
       const n = ++my, doi = Refs.findDoi(v); draw_([], 'Searching…');
       try { const l = doi ? [...(await Refs.byDois([doi], { mail: await mail() })).items.values()] : await Refs.searchVersions(v, { mail: await mail() }); if (n === my) draw_(l, 'Nothing found. Try the first author, the year and a word from the title.'); }
       catch (x) { if (n === my) draw_([], 'The lookup service could not be reached. Try again in a moment.'); }
     };
     const q = h('input', { type: 'text', placeholder: 'Keywords, or paste a DOI', 'aria-label': 'Search for a paper', spellcheck: false, oninput: () => { clearTimeout(t); const v = q.value.trim(); if (v.length > 2) t = setTimeout(go, 400, v); } });
-    show(head('Find the paper', () => paperView(e)), h('div', { className: 'search' }, q), box); q.focus();
-    go(e.text.replace(/https?:\/\/\S+/g, '').slice(0, 350));
+    show(head(title, back), h('div', { className: 'search' }, q), box); q.focus();
+    if (start) go(start);
   }
+  const pickView = (e) => finder('Find the paper', () => paperView(e), e.text.replace(/https?:\/\/\S+/g, '').slice(0, 350), async (it) => {
+    e.x = { d: it.DOI }; e.st = 'sure'; e.left = false;
+    await store.set({ ['match:' + hash(e.text)]: { it, how: 'sure', v: 2, at: Date.now() } }); resolve(); review();
+  });
 
   async function linkAll(on) {
     working('Linking citations…');
@@ -700,6 +875,7 @@
       const nCites = links.length;
       V.entries.forEach((e, k) => { const mine = used.has(k) || (e.same != null && used.has(e.same)); for (const el of e.els) { const t = V.els[el].t; if (t) links.push({ el, start: 0, end: t.length, text: t, ...(mine ? { url: Refs.itemUrl(merged(e.x)).split('#')[0] + '#citelist=plain' } : { url: 'https://citationstyles.org/#citelist=extra', keep: true }) }); } });
       const r = await script('link', { count: V.els.length, links });
+      await store.remove(citesKey()); // read once more, now that there is something to list
       const lost = r.failed.filter((i) => i < nCites).length, plain = V.entries.filter((e) => !e.own && !used.has(V.entries.indexOf(e)) && !(e.same != null && used.has(e.same))).length;
       show(head('Linked'), h('div', { className: 'pad' }, h('p', {}, (nCites - lost) + (nCites - lost === 1 ? ' citation is' : ' citations are') + ' now linked to ' + used.size + (used.size === 1 ? ' paper' : ' papers') + '. The wording hasn’t changed.'),
         lost ? h('p', { className: 'err' }, lost + ' could not be linked: ' + r.failed.filter((i) => i < nCites).map((i) => links[i].text).join(' ') + '. They are still plain text.') : '',
@@ -709,7 +885,7 @@
     } catch (e) { if (e.code === 'changed') return show(head('The Doc was edited'), h('div', { className: 'pad' }, h('p', {}, e.message), h('button', { className: 'btn go', onclick: scanView }, 'Scan again'))); problem(e); }
   }
 
-  addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; e.preventDefault(); if (S.drawer && S.view === 'home') { const m = app.querySelector('.menu'); if (m && !m.hidden) m.hidden = true; else send({ type: 'blur' }); } else close(); });
+  addEventListener('keydown', (e) => { if (e.key !== 'Escape' || S.view === 'paper') return; e.preventDefault(); if (S.drawer && S.view === 'home') { const m = app.querySelector('.menu'); if (m && !m.hidden) m.hidden = true; else send({ type: 'blur' }); } else close(); });
   async function card(url) {
     const c = { url, cite: Refs.parse(url) };
     if (!c.cite) return shut();
@@ -717,12 +893,15 @@
     editCite(c, true);
   }
   function go(mode, url) {
-    Object.assign(S, { chips: [], sel: null, how: '', own: '', card: false, editing: null, doc: null });
+    Object.assign(S, { chips: [], sel: null, how: '', own: '', card: false, editing: null, doc: null, pending: null });
     if (mode === 'format') formatDoc();
     else if (mode === 'style') styleView();
     else if (mode === 'list') listView('cites');
     else if (mode === 'scan') scanView();
     else if (mode === 'strip') stripView();
+    else if (mode === 'export') exportView();
+    else if (mode === 'unformat') unformatView();
+    else if (mode === 'paper') home(!!D.cites);
     else if (mode === 'settings') settings();
     else if (mode === 'drawer') home();
     else if (mode === 'card') card(url);
@@ -733,11 +912,13 @@
     const m = e.data;
     if ((m.type === 'start' && !ctx) || (m.type === 'go' && S.drawer)) {
       ctx = { docId: m.docId, tab: m.tab, authuser: m.authuser };
+      if (m.lib) { S.lib = true; if (m.id !== undefined) S.pid = m.id; }
       if (m.drawer) { S.drawer = true; document.documentElement.classList.add('drawer'); }
-      if (m.moved) Object.assign(D, { cites: null, style: null, error: null });
+      if (m.moved) { Object.assign(D, { cites: null, style: null, error: null }); J.id = null; }
       go(m.mode, m.url);
     }
-    if (m.type === 'added' && S.drawer) { const cite = Refs.parse(m.url); if (cite) { const put = () => { D.cites = (D.cites || []).concat({ cite }); if (S.view === 'home') paintHome(); }; ensure([cite]).then(put, () => {}); } }
-    if (m.type === 'refresh' && S.drawer && S.view === 'home') refresh();
+    if (m.type === 'added' && S.drawer) added(m);
+    if (m.type === 'jumped') jumped(m);
+    if (m.type === 'refresh' && S.drawer && S.view === 'home') open_();
   });
 })();

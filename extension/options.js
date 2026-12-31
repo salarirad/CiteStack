@@ -15,10 +15,12 @@ if (!/Mac/.test(navigator.platform)) $('k').textContent = 'Ctrl+Alt+P';
   };
   $('card').checked = !(await store.get('cardOff')).cardOff;
   $('card').onchange = () => store.set({ cardOff: !$('card').checked });
+  $('marks').checked = !(await store.get('marksOff')).marksOff;
+  $('marks').onchange = () => store.set({ marksOff: !$('marks').checked });
   $('copy').onclick = copy('copied', 'Copied. Paste it into the new project.');
   $('copy2').onclick = copy('copied2', 'Copied. Paste it over the old code.');
   const check = async () => {
-    const r = await chrome.runtime.sendMessage({ type: 'script', payload: { action: 'ping' } }), new_ = r.ok && r.version >= 2;
+    const r = await chrome.runtime.sendMessage({ type: 'script', payload: { action: 'ping' } }), new_ = r.ok && r.version >= 3;
     $('ver').className = new_ ? 'good' : 'bad'; $('ver').textContent = new_ ? 'Up to date.' : r.ok ? 'Still the old version. Deploy a new version in step 3.' : r.error;
     if (new_) $('upstate').textContent = 'Your script is up to date. Nothing to do here.';
   };

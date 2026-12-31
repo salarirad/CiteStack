@@ -14,13 +14,14 @@
     ['scan', 'Link typed citations…', ''],
     ['here', 'Put reference list here', ''],
     ['strip', 'Remove citation links…', ''],
+    ['library', 'Open library', ''],
     ['settings', 'Settings', '']
   ];
   let host, frame, lastClick = null;       // the box at the cursor
   let side = null, sideFrame = null, sideCtx = ''; // the drawer on the right
 
   // ---- where is the cursor ----
-  function caretRect() {
+  function caretBox() {
     const seen = [];
     for (const c of document.querySelectorAll('.kix-cursor')) {
       const caret = c.querySelector('.kix-cursor-caret') || c;
@@ -30,7 +31,10 @@
       seen.push({ r, mine: !(name && name.textContent.trim()) });
     }
     const hit = seen.find((s) => s.mine);
-    if (hit) return { left: hit.r.left, top: hit.r.top, bottom: hit.r.bottom };
+    return hit ? { left: hit.r.left, top: hit.r.top, bottom: hit.r.bottom } : null;
+  }
+  function caretRect() {
+    const c = caretBox(); if (c) return c;
     if (lastClick) return { left: lastClick.x, top: lastClick.y - 10, bottom: lastClick.y + 10 };
     return { left: innerWidth / 2 - 230, top: innerHeight / 4, bottom: innerHeight / 4 };
   }
@@ -116,13 +120,30 @@
   // Typing in the Doc puts the card away.
   function onType(e) { clearTimeout(watch); if (host && host._card && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) close(false); }
 
+  // ---- bookmark flags ----
+  // Google shows a blue flag for every bookmark. In Docs where CiteStack uses them they are hidden on this
+  // screen, unless you ask to see them. The bookmarks themselves stay, and so do the jumps.
+  const plain = document.createElement('style');
+  plain.id = 'citebox-flags';
+  plain.textContent = '[class*="bookmarkContextualToolbarIcon"]{display:none!important}';
+  let flagsAt = '';
+  async function flags() {
+    const { docId, tab } = docInfo(), key = 'spots:' + docId + ':' + (tab || 't.0');
+    flagsAt = key;
+    let v; try { v = await chrome.storage.local.get([key, 'flags']); } catch (e) { return; } // the extension was updated
+    if (flagsAt !== key) return;
+    if (v[key] && !v.flags) document.documentElement.appendChild(plain); else plain.remove();
+  }
+  flags();
+  chrome.storage.onChanged.addListener((c) => { if (Object.keys(c).some((k) => k === 'flags' || k.startsWith('spots:'))) flags(); });
+
   // ---- the drawer ----
   function openDrawer(mode) {
     close(false);
     if (side) { sideFrame.contentWindow.postMessage({ type: 'go', mode, ...docInfo() }, EXT); return; }
     side = document.createElement('div');
     side.id = 'citebox-drawer';
-    side.style.cssText = 'position:fixed;right:0;bottom:0;width:340px;z-index:1000;background:#fff;box-shadow:-1px 0 0 #d5ddd9,-8px 0 24px rgba(20,30,40,.12);border-radius:12px 0 0 0;overflow:hidden';
+    side.style.cssText = 'position:fixed;right:0;bottom:0;width:' + fitWidth(sideWidth) + 'px;z-index:1000;background:#fff;box-shadow:-1px 0 0 #d5ddd9,-8px 0 24px rgba(20,30,40,.12);border-radius:12px 0 0 0;overflow:hidden';
     sideFrame = document.createElement('iframe');
     sideFrame.title = 'CiteStack sidebar';
     sideFrame.style.cssText = 'border:0;width:100%;height:100%;display:block;color-scheme:light';
@@ -132,6 +153,7 @@
     // Also fires when the drawer comes back from its settings page.
     sideFrame.addEventListener('load', () => { if (!sideFrame) return; sideCtx = JSON.stringify(docInfo()); sideFrame.contentWindow.postMessage({ type: 'start', drawer: true, mode: first, ...docInfo() }, EXT); first = 'drawer'; });
     side.appendChild(sideFrame);
+    side.appendChild(grip());
     document.body.appendChild(side);
     placeDrawer();
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) side.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: 180, easing: 'ease-out' });
@@ -143,8 +165,34 @@
       if (!seen) side.style.zIndex = 2147482000;
     }, 400);
   }
+  // The left edge drags. The width is remembered, for every Doc.
+  const WIDE = 340;
+  let sideWidth = WIDE;
+  chrome.storage.local.get('sideWidth').then((v) => { sideWidth = v.sideWidth || WIDE; if (side) side.style.width = fitWidth(sideWidth) + 'px'; });
+  function fitWidth(w) { return Math.round(Math.max(280, Math.min(w, 760, innerWidth * 0.6))); }
+  function grip() {
+    const g = document.createElement('div'), line = document.createElement('div');
+    g.id = 'citebox-grip'; g.tabIndex = 0; g.title = 'Drag to resize. Double-click for the usual width.';
+    g.setAttribute('role', 'separator'); g.setAttribute('aria-orientation', 'vertical'); g.setAttribute('aria-label', 'Sidebar width');
+    g.style.cssText = 'position:absolute;left:0;top:0;bottom:0;width:9px;cursor:col-resize;touch-action:none;outline:0';
+    line.style.cssText = 'position:absolute;left:0;top:0;bottom:0;width:3px;background:#1f5f4a;opacity:0;transition:opacity .12s';
+    g.appendChild(line);
+    let from = null, over = false;
+    const lit = () => { line.style.opacity = over || from || document.activeElement === g ? 1 : 0; };
+    const set = (w, keep) => { w = fitWidth(w); side.style.width = w + 'px'; g.setAttribute('aria-valuenow', w); if (keep) { sideWidth = w; chrome.storage.local.set({ sideWidth: w }); } };
+    g.addEventListener('pointerenter', () => { over = true; lit(); }); g.addEventListener('pointerleave', () => { over = false; lit(); });
+    g.addEventListener('focus', lit); g.addEventListener('blur', lit);
+    g.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); from = { x: e.clientX, w: side.offsetWidth }; sideFrame.style.pointerEvents = 'none'; g.setPointerCapture(e.pointerId); lit(); });
+    g.addEventListener('pointermove', (e) => { if (from) set(from.w + from.x - e.clientX); });
+    const end = () => { if (!from) return; from = null; if (!side) return; sideFrame.style.pointerEvents = ''; set(side.offsetWidth, true); lit(); };
+    g.addEventListener('pointerup', end); g.addEventListener('lostpointercapture', end);
+    g.addEventListener('dblclick', () => set(WIDE, true));
+    g.addEventListener('keydown', (e) => { const d = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); set(side.offsetWidth + d, true); });
+    return g;
+  }
   function placeDrawer() {
     if (!side) return;
+    if (side.offsetWidth !== fitWidth(sideWidth) && !side.querySelector('#citebox-grip:active')) side.style.width = fitWidth(sideWidth) + 'px';
     const ed = document.querySelector('.kix-appview-editor'), top = ed ? ed.getBoundingClientRect().top : 0;
     side.style.top = Math.max(0, Math.min(top, innerHeight / 3)) + 'px';
     const now = JSON.stringify(docInfo());
@@ -164,19 +212,44 @@
     const t = f.contentDocument.querySelector('[contenteditable="true"]');
     if (t) t.focus();
   }
-  function insert(html, text) {
+  function insert(html, text, mark) {
     close(true);
     const done = (ev) => {
-      if (JSON.parse(ev.detail).handled) return;
+      if (JSON.parse(ev.detail).handled) { if (mark) chrome.runtime.sendMessage({ type: 'markSoon', ...docInfo(), ...mark }).catch(() => {}); return; }
       copyRich(html, text);
       toast('Google Docs blocked the automatic insert. The citation is copied: press ' + (isMac ? '⌘V' : 'Ctrl+V') + ' to place it.');
     };
     document.addEventListener('citebox-pasted', done, { once: true });
     setTimeout(() => document.dispatchEvent(new CustomEvent('citebox-paste', { detail: JSON.stringify({ html, text }) })), 30);
-    // Show it in the drawer now, then read the Doc again once Google has saved it.
-    const tell = (m) => { if (sideFrame) sideFrame.contentWindow.postMessage(m, EXT); };
-    tell({ type: 'added', url: (html.match(/href="([^"]+)"/) || [])[1] });
-    setTimeout(tell, 5000, { type: 'refresh' });
+    if (sideFrame) sideFrame.contentWindow.postMessage({ type: 'added', url: (html.match(/href="([^"]+)"/) || [])[1], text }, EXT);
+  }
+  // Go to a citation in the Doc. The script has put a bookmark there, and Google Docs moves to a bookmark
+  // named in the page address. A new one takes a moment to reach this page, so keep asking until the page moves.
+  let jumps = 0, landed = {};
+  const spot = () => { const ed = document.querySelector('.kix-appview-editor'), c = caretBox(); return (ed ? Math.round(ed.scrollTop) : 0) + '|' + (c ? Math.round(c.left) + ',' + Math.round(c.top) : ''); };
+  async function jump(m, reply) {
+    const my = ++jumps, wait = (ms) => new Promise((ok) => setTimeout(ok, ms)), end = Date.now() + (m.known ? 2000 : 9000);
+    focusDoc(); await wait(60);
+    const from = spot(); let moved = landed.mark === m.mark && landed.spot === from; // already there
+    while (!moved && my === jumps && Date.now() < end) {
+      history.replaceState(history.state, '', location.pathname + location.search);
+      location.replace(location.href.split('#')[0] + '#bookmark=' + m.mark); // only the part after # changes, so nothing reloads
+      for (let k = 0; k < 9 && !moved; k++) { await wait(100); moved = spot() !== from; }
+    }
+    if (my !== jumps) return;
+    // Let any scrolling settle, then show where the cursor is.
+    if (moved) for (let was = '', k = 0; k < 15 && was !== spot(); k++) { was = spot(); await wait(120); }
+    if (moved) { landed = { mark: m.mark, spot: spot() }; flash(); }
+    reply({ type: 'jumped', ok: moved, known: m.known });
+  }
+  function flash() {
+    const c = caretBox(); if (!c) return;
+    const f = document.createElement('div'), r = 22;
+    f.id = 'citebox-flash';
+    f.style.cssText = 'position:fixed;pointer-events:none;z-index:900;border-radius:' + r + 'px;background:rgba(31,143,95,.32);box-shadow:0 0 0 2px rgba(31,95,74,.75);left:' + (c.left - r) + 'px;top:' + (c.top - 7) + 'px;width:' + 2 * r + 'px;height:' + (c.bottom - c.top + 14) + 'px';
+    document.body.appendChild(f);
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    f.animate(calm ? [{ opacity: 1 }, { opacity: 1, offset: .8 }, { opacity: 0 }] : [{ opacity: 0, transform: 'scale(2.2)' }, { opacity: 1, transform: 'none', offset: .15 }, { opacity: 1, offset: .75 }, { opacity: 0 }], { duration: 2200, easing: 'ease-out' }).onfinish = () => f.remove();
   }
   function copyRich(html, text) {
     const h = (e) => {
@@ -204,12 +277,14 @@
     if (m.type === 'height' && box) place(m.h);
     if (m.type === 'close') { if (drawer) closeDrawer(); else { const was = host && host._card; close(true); if (was && sideFrame) setTimeout(() => { if (sideFrame) sideFrame.contentWindow.postMessage({ type: 'refresh' }, EXT); }, 1500); } }
     if (m.type === 'blur') focusDoc();
-    if (m.type === 'insert') insert(m.html, m.text);
+    if (m.type === 'insert') insert(m.html, m.text, m.mark);
     if (m.type === 'here') run('here');
+    if (m.type === 'jump' && drawer) jump(m, (x) => { if (sideFrame) sideFrame.contentWindow.postMessage(x, EXT); });
     if (m.type === 'settings') openDrawer('settings');
   });
 
   function run(action) {
+    if (action === 'library') { chrome.runtime.sendMessage({ type: 'library', doc: docInfo() }).catch(() => toast('The extension was updated. Reload this Doc and try again.')); return; }
     // Longer jobs live in the drawer, so the Doc stays in view.
     if (['drawer', 'settings', 'scan', 'list', 'strip'].includes(action) || (side && action !== 'cite' && action !== 'here')) return openDrawer(action);
     if (action === 'here') {
@@ -358,5 +433,5 @@
 
   function tick() { hookEditor(); addTopMenu(); hookExtensions(); placeDrawer(); }
   tick();
-  setInterval(tick, 1500);
+  setInterval(() => { tick(); const d = docInfo(); if (flagsAt !== 'spots:' + d.docId + ':' + (d.tab || 't.0')) flags(); }, 1500);
 })();

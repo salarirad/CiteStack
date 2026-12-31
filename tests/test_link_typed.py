@@ -71,10 +71,18 @@ try:
         # second scan offers only what is left
         btn('Close',exact=True).last.click();menu('Link typed');P().get_by_role('heading',name='Review before linking').wait_for(timeout=60000);P().get_by_role('tab',name='Citations').click();t=text();print(t);chk('second scan finds only the leftover',t.count('Xygalatas')==1 and 'Sosis' not in t,t)
         api('/edit',"body.kids.find(k=>k.t==='TABLE').kids[0].kids[0].kids[0].kids[0].insertText(0,'X')") ;btn('Link ').click();btn('Scan again').wait_for();chk('edit during review is caught',True)
+    elif sys.argv[1]=='sci':
+        chk('nothing to check',"To check (0)" in ' '.join(t.split()),t);chk('back matter is not a paper','Competing' not in t)
+        P().get_by_role('tab',name='Papers').click();pg.wait_for_timeout(300);t=text();chk('five papers','Papers (5)' in ' '.join(t.split()),t);chk('chapter has its year','Clark, Mills · 2012' in t,t);chk('full book title found','The Ritual Animal: Imitation' in t,t);pg.screenshot(path='/tmp/r_sci.png')
+        P().get_by_role('tab',name='Citations').click();pg.wait_for_timeout(300);P().locator('.row',has_text='Three points').last.locator('input').uncheck();pg.wait_for_timeout(200);chk('warns about numbers left behind','keep their old number' in text(),text())
+        btn('Link ').click();P().get_by_role('heading',name='Linked').wait_for();chk('unchanged',api('/dump')==before)
+        btn('Choose a style').click();P().locator('input').first.wait_for();style('apa style 7th edition');d=api('/dump');print(d)
+        chk('year from the list used','Mills, J. R. (2012)' in d and 'n.d.' not in d,d);chk('editors from the list used','Van Lange' in d and 'Higgins' in d,d);chk('books','Basic Books' in d and '(Boyer, 2007; Camerer, 2011)' in d,d);chk('enumeration left alone','Three points: (1) one' in d,d);chk('back matter stays last',d.strip().endswith('are available.') and d.count('Competing interests')==1,d)
     else:
         P().get_by_role('tab',name='Citations').click();t=text();print(t);chk('raised numbers found','1,2' in t and '1–3' in t);chk('m squared is not a citation',P().locator('.row').count()==3)
         btn('Link ').click();P().get_by_role('heading',name='Linked').wait_for();chk('unchanged',api('/dump')==before)
         btn('Choose a style').click();P().locator('input').first.wait_for();style('apa style 7th edition');d=api('/dump');print(d);chk('numbers become names, with spaces','costly (Henrich, 2009; Sosis & Ruffle, 2003). Beliefs matter. (Rad & Ginges, 2018) Samples' in d,d);chk('auto-numbered list replaced once',d.count('Folk theories')==1 and '- ' not in d,d)
+    if sys.argv[1]=='num': pg.wait_for_timeout(1500);m=json.loads(api('/marks'));chk('linked citations have their markers',len(m)==3 and all('#cite=' in (x['link'] or '') for x in m),m)
     print('errors',errs[:5]);c.close();os.system('true')
 except Exception as ex:
     print('EXC',str(ex)[:300]);

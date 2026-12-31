@@ -4,10 +4,11 @@
  * It runs in your own Google account and only opens the Doc you press a Cite
  * command in. It answers only to requests that carry the private KEY below.
  * It changes citation links and the reference list, plus the typed citations
- * you approve in "Link typed citations".
+ * you approve in "Link typed citations". To show you a citation, it adds a
+ * bookmark there and removes it again shortly after.
  */
 var KEY = '__KEY__';
-var VERSION = 2;
+var VERSION = 3;
 
 function doGet() {
   return ContentService.createTextOutput('CiteStack script is running. Copy this page\'s web app address into the CiteStack settings page.');
@@ -25,7 +26,7 @@ function doPost(e) {
       var lock = LockService.getUserLock();
       lock.waitLock(20000);
       try {
-        out = req.action === 'read' ? readDoc_(req) : req.action === 'write' ? writeDoc_(req) : req.action === 'scan' ? scanDoc_(req) : req.action === 'link' ? linkDoc_(req) : { ok: false, error: 'Unknown request.' };
+        out = req.action === 'read' ? readDoc_(req) : req.action === 'write' ? writeDoc_(req) : req.action === 'scan' ? scanDoc_(req) : req.action === 'link' ? linkDoc_(req) : req.action === 'mark' ? markDoc_(req) : { ok: false, error: 'Unknown request.' };
       } finally {
         lock.releaseLock();
       }
@@ -50,24 +51,24 @@ function open_(req) {
     var tab = doc.getTab(req.tab);
     if (tab) part = tab.asDocumentTab();
   }
-  return { doc: doc, body: part.getBody() };
+  return { doc: doc, part: part, body: part.getBody() };
 }
 
-/** Calls fn(textElement, footnoteNumber, bodyChildIndex) for all text in reading order, footnotes where they are cited. */
+/** Calls fn(textElement, footnoteNumber, bodyChildIndex, footnote) for all text in reading order, footnotes where they are cited. */
 function eachText_(body, fn) {
   var T = DocumentApp.ElementType, note = 0;
-  function walk(el, inNote, top) {
+  function walk(el, inNote, top, foot) {
     var type = el.getType();
-    if (type === T.TEXT) { fn(el.asText(), inNote, top); return; }
+    if (type === T.TEXT) { fn(el.asText(), inNote, top, foot); return; }
     if (type === T.TABLE_OF_CONTENTS) return;
     if (type === T.FOOTNOTE) {
       note++;
       var contents = el.asFootnote().getFootnoteContents();
-      if (contents) walk(contents, note, -1);
+      if (contents) walk(contents, note, -1, el);
       return;
     }
     if (!el.getNumChildren) return;
-    for (var i = 0; i < el.getNumChildren(); i++) walk(el.getChild(i), inNote, top);
+    for (var i = 0; i < el.getNumChildren(); i++) walk(el.getChild(i), inNote, top, foot);
   }
   for (var i = 0; i < body.getNumChildren(); i++) {
     var c = body.getChild(i), t = c.getType();
@@ -78,7 +79,7 @@ function eachText_(body, fn) {
 /** Every citation link in reading order. */
 function collect_(body) {
   var found = [];
-  eachText_(body, function (el, inNote) {
+  eachText_(body, function (el, inNote, top, foot) {
     var s = el.getText();
     if (!s) return;
     var cuts = el.getTextAttributeIndices(), run = null;
@@ -88,7 +89,7 @@ function collect_(body) {
       var url = el.getLinkUrl(from);
       if (url && url.indexOf('#cite=') > 0) {
         if (run && run.url === url && run.end === from - 1) { run.end = to; continue; }
-        run = { el: el, start: from, end: to, url: url, note: inNote };
+        run = { el: el, start: from, end: to, url: url, note: inNote, foot: foot };
         found.push(run);
       } else {
         run = null;
@@ -138,6 +139,41 @@ function readDoc_(req) {
     return false;
   });
   return { ok: true, name: o.doc.getName(), cites: cites, style: style };
+}
+
+// ---------------------------------------------------------------- showing a citation
+
+/**
+ * Google Docs can open at a bookmark, so this puts one just after each citation
+ * you asked to see. req.drop holds the ones from last time, which are removed.
+ */
+function markDoc_(req) {
+  var o = open_(req), ids = [];
+  (req.drop || []).forEach(function (id) {
+    var b = o.part.getBookmark(id);
+    if (b) b.remove();
+  });
+  if (req.want && req.want.length) {
+    var found = collect_(o.body);
+    ids = req.want.map(function (w) {
+      var r = found[w.at] && found[w.at].url === w.url ? found[w.at] : found.filter(function (f) { return f.url === w.url; })[0];
+      if (!r) return null;
+      try {
+        return o.part.addBookmark(o.part.newPosition(r.el, r.end + 1)).getId();
+      } catch (e) {
+        if (!r.foot) return null;
+      }
+      try {
+        // Where a footnote can't hold one, use its number in the main text.
+        var p = r.foot.getParent();
+        return o.part.addBookmark(o.part.newPosition(p, p.getChildIndex(r.foot) + 1)).getId();
+      } catch (e) {
+        return null;
+      }
+    });
+  }
+  o.doc.saveAndClose();
+  return { ok: true, ids: ids };
 }
 
 // ---------------------------------------------------------------- writing

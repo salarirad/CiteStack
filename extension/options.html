@@ -29,13 +29,14 @@ kbd{font:inherit;border:1px solid #c6d0cb;border-radius:5px;padding:1px 7px;back
 <li>Google asks for access to your Docs. Because the script is private, it also says the app isn’t verified. Read what it asks for, and if you agree, choose <b>Advanced</b> and continue to your project.</li>
 <li>Copy the <b>Web app URL</b> and paste it here:<input id="url" type="text" placeholder="https://script.google.com/macros/s/…/exec" spellcheck="false" aria-label="Web app URL"><button id="save" class="go">Save and test</button><p id="state" role="status"></p></li>
 </ol>
-<p class="note">The script runs in your account. It opens only the Doc where you use a CiteStack command, and changes only citation links, the reference list, and typed citations you approve. To disconnect, delete the project at script.google.com.</p></section>
-<section id="up"><h2>Update the Google script</h2><p id="upstate"><b>Link typed citations</b> needs version 2 of the script.</p>
+<p class="note">The script runs in your account. It opens only the Docs where you use CiteStack or that you open in the library, and changes only citation links, the reference list, and typed citations you approve. To take you to a citation, it puts a bookmark at each one. To disconnect, delete the project at script.google.com.</p></section>
+<section id="up"><h2>Update the Google script</h2><p id="upstate">Clicking a paper in the sidebar to go to its citation needs version 3 of the script.</p>
 <ol><li><button id="copy2">Copy the new script</button> <span id="copied2" class="good" role="status"></span></li>
 <li>Open your project at <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a>. Select everything in the code, paste over it, and save.</li>
 <li>Choose <b>Deploy › Manage deployments</b>, click the pencil, set <b>Version</b> to <b>New version</b>, then <b>Deploy</b>. The address stays the same.</li>
 <li><button id="check">Check the version</button> <span id="ver" role="status"></span></li></ol></section>
 <section><h2>Clicking a citation</h2><p><label><input id="card" type="checkbox"> Open its options when I click it in the Doc</label></p></section>
+<section><h2>Jumping to a citation</h2><p><label><input id="marks" type="checkbox"> Keep the bookmarks in my Docs, so every jump is quick</label></p><p class="note">Google Docs can only jump to bookmarks and headings, so CiteStack puts a small bookmark at each citation when you add it, and at any that lack one when you open the sidebar. Google marks each one with a blue flag, which CiteStack hides on your screen. “Show flags” in the sidebar brings them back. Turn this off to have the bookmarks removed when you close the sidebar.</p></section>
 <section><h2>Your own style file</h2><p>Every style in the public collection is already in the style picker. If a journal gives you a <b>.csl</b> file, add it here.</p>
 <label class="file" for="csl">Add a .csl file</label><input id="csl" type="file" accept=".csl,.xml" style="position:absolute;opacity:0;width:1px;height:1px"> <span id="cslmsg" role="status"></span></section>
 <section><h2>Faster lookups (optional)</h2><p>Crossref gives quicker service to people who include an email address. It is sent with each search, only to Crossref.</p>

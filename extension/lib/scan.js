@@ -15,6 +15,8 @@
   // ---------- the reference list ----------
   const HEADING = /^\s*(?:\d+\.?\s*)?(references?(?: list| cited)?|bibliography|works cited|literature cited|cited literature)\s*:?\s*$/i;
   const AFTER = /^\s*(appendix|appendices|supplement|supporting information|figure|fig\.|table|footnotes?|endnotes?|author note|acknowledg|notes?\s*:?$)/i;
+  // Sections that journals put after the list. "Competing interests: None" is not a paper.
+  const BACK = /^\s*(?:(?:declaration of |statement of |potential )?(?:competing|conflicts? of|conflicting|financial) interests?(?: statement| disclosure)?|conflicts? of interests?|disclosures?|data(?:,| and)? ?(?:(?:code|materials?|software),? ?(?:and |& )?(?:code|materials?)? ?)?(?:availability|accessibility|access|sharing)(?: statement)?|(?:code|materials?) (?:and data )?availability(?: statement)?|availability of data(?: and materials?)?|open (?:practices|science|data)(?: statement)?|ethics(?: approval| statement| declarations?)?|ethical (?:approval|statement)|informed consent|funding(?: statement| information| sources?)?|authors?[’']? contributions?|author contributions? statement|credit author(?:ship)?.{0,40}|correspondence|preregistration|supplementa(?:ry|l) (?:materials?|information|data)|acknowledge?ments?|author information|additional information)\s*(?:[:.—–]|$)/i;
 
   // els: [{ t, top, kind, h, sup, own, list }] from the script, in reading order.
   function findList(els) {
@@ -31,7 +33,7 @@
     const entries = [];
     for (const p of paras.slice(at + 1)) {
       if (!p.t.trim()) continue;
-      if (p.h || (AFTER.test(p.t) && !/\(\d{4}/.test(p.t))) break;
+      if (p.h || BACK.test(p.t) || (AFTER.test(p.t) && !/\(\d{4}/.test(p.t))) break;
       if (p.list && p.list !== 'extra') continue; // already managed by CiteStack
       const m = p.t.match(/^\s*[[(]?(\d{1,3})(?:[\].)]+\s*|\t\s*)(?=\S)/);
       entries.push({ top: p.top, els: p.els, raw: p.t.trim(), text: p.t.slice(m ? m[0].length : 0).trim(), num: m ? +m[1] : null, item: p.kind === 'L' });
@@ -74,6 +76,54 @@
   // An APA-like entry to a record, for papers no DOI agency knows.
   function parseEntry(t) {
     t = t.replace(/\s+/g, ' ').trim();
+    return parseApa(t) || parseOther(t);
+  }
+
+  // Science, PNAS, Nature and Vancouver lists: authors, title, then the year near the end.
+  function parseOther(t) {
+    let people = entryAuthors(t);
+    if (!people.length || people[0].literal) return null;
+    const N = "\\p{L}[\\p{L}'’\\-]*(?: \\p{L}[\\p{L}'’\\-]*){0,2}", I = '(?:\\p{Lu}\\.[ \\-]?)+', J = '(?:,? (?:Jr|Sr)\\.?| I{2,3})?';
+    const sep = '(?:,? ?(?:and|&) |, ?)';
+    const kinds = [ // each: one author, then what ends the author list
+      [I + ' ?' + N + J, ',? '], [N + ',? ' + I + J, ' ?'], [N + ' \\p{Lu}{1,3}', '\\. ']
+    ];
+    let rest = null;
+    for (const [one, end] of kinds) {
+      const m = t.match(new RegExp('^(?:' + one + ')(?:' + sep + '(?:' + one + '))*(?:,? et al\\.?)?' + end, 'u'));
+      if (m && (rest == null || m[0].length > t.length - rest.length)) { rest = t.slice(m[0].length); people = entryAuthors(m[0].replace(/[\s,]+$/, '')); }
+    }
+    if (rest == null || !people.length) return null;
+    rest = rest.replace(/^[\s,.]+/, '').replace(/\s*(?:doi:\s*|https?:\/\/)\S+$/i, '').trim();
+    const it = { author: people }, year = (y) => { const [a, b] = y.split('/'); it.issued = { 'date-parts': [[+(b || a)]] }; if (b) it['original-date'] = { 'date-parts': [[+a]] }; };
+    const Y = '((?:\\d{4}\\/)?(?:1[5-9]|20)\\d\\d)', PP = '([A-Za-z]?\\d[\\w–-]*)';
+    let m;
+    // Title (Publisher, 2007).   Title in Book, A. Smith, Ed. (Publisher, 2007), pp. 1–20.
+    if ((m = rest.match(new RegExp('^(.+?)[,.]? ?\\(([^()]*?\\p{L}[^()]*?),? (?:ed\\. (\\d+),? |(\\d+)(?:st|nd|rd|th) edn?\\.?,? )?' + Y + '\\)(?:,? (?:vol\\. \\d+,? ?)?(?:pp?\\. ?([\\d–-]+))?)?\\.?$', 'u')))) {
+      it.publisher = m[2].replace(/,$/, ''); year(m[5]); if (m[3] || m[4]) it.edition = m[3] || m[4];
+      const c = m[1].match(/^(.+?)[,.]? in:? (.+?)(?:, | \()((?:\p{Lu}\.[ -]?)+.+?),? \(?Eds?\.?\)?$/iu) || m[1].match(/^(.+?)[,.]? In:? (.+?) \(eds?\.? (.+?)\)(?: ([\d–-]+))?$/u);
+      if (c) {
+        it.type = 'chapter'; it.title = c[1]; it['container-title'] = c[2]; if (m[6] || c[4]) it.page = m[6] || c[4];
+        const e = [], rx = /((?:\p{Lu}\.[ -]?)+) ?([\p{L}'’-]+(?: \p{L}[\p{L}'’-]+)?)(?=,|\s*&|\s+and\b|$)/gu; let x;
+        while ((x = rx.exec(c[3]))) e.push({ family: x[2], given: x[1].trim() });
+        if (e.length) it.editor = e;
+      } else { it.type = 'book'; it.title = m[1]; it._book = true; }
+    } // Title. Journal 2(5), 343–347 (2018).
+    else if ((m = rest.match(new RegExp('^(.+?[.?!]) (.+?),? (\\d+)(?: ?\\(([^)]+)\\))?[,:] ?' + PP + ' \\(' + Y + '\\)\\.?$', 'u')))) {
+      it.type = 'article-journal'; it.title = m[1]; it['container-title'] = m[2]; it.volume = m[3]; if (m[4]) it.issue = m[4]; it.page = m[5]; year(m[6]);
+    } // Title. Journal. 2018;2(5):343-7.
+    else if ((m = rest.match(new RegExp('^(.+?[.?!]) (.+?)\\.? ' + Y + '(?: \\w{3}(?: \\d+)?)?; ?(\\d+)(?:\\(([^)]+)\\))?: ?' + PP + '\\.?$', 'u')))) {
+      it.type = 'article-journal'; it.title = m[1]; it['container-title'] = m[2]; year(m[3]); it.volume = m[4]; if (m[5]) it.issue = m[5]; it.page = m[6];
+    } // Title. 2nd ed. New York: Basic Books; 2007.
+    else if ((m = rest.match(new RegExp('^(.+?)\\. (?:(\\d+)(?:st|nd|rd|th) ed\\.? )?([^:.;]+): ([^;]+); ?' + Y + '\\.?$', 'u')))) {
+      it.type = 'book'; it.title = m[1]; if (m[2]) it.edition = m[2]; it['publisher-place'] = m[3]; it.publisher = m[4]; year(m[5]); it._book = true;
+    } else return null;
+    it.title = it.title.replace(/^[“"]|[”"]$/g, '').replace(/[.,]$/, '').trim();
+    if (it['container-title']) it['container-title'] = it['container-title'].replace(/^[\s.,]+|[\s,]+$/g, '');
+    return it.title.length > 2 ? it : null;
+  }
+
+  function parseApa(t) {
     const m = t.match(/^(.+?)\s*\((?:(\d{4})\/)?(\d{4}|n\.d\.|in press)([a-z])?(?:,[^)]*)?\)\.?\s*(.+)$/i);
     if (!m) return null;
     let rest = m[5], url;
@@ -113,6 +163,10 @@
     const share = (s) => { const g = grams(s); return g.filter((x) => Eg.has(x)).length / g.length; };
     let title = (' ' + E + ' ').includes(' ' + full + ' ') ? 1 : share(full);
     if (title < 0.92 && main.split(' ').length >= 4 && (' ' + E + ' ').includes(' ' + main + ' ')) title = 0.92;
+    const typedAs = parseEntry(text), book = !!(typedAs && typedAs._book);
+    // "The ritual animal" for "The Ritual Animal: Imitation and Cohesion...": fine for a book, if it is a book.
+    const short = book && it.type === 'book' && main.split(' ').length >= 2 && norm(typedAs.title) === main;
+    if (short) title = Math.max(title, 0.95);
     // The record's first author must be the entry's first author, not just someone named in it (an editor, say).
     const people = it.author || it.editor || [], mine = entryAuthors(text)[0];
     const fam = people[0] && norm(people[0].family || people[0].literal), typed = mine && norm(mine.family || mine.literal);
@@ -126,10 +180,14 @@
     const saysPre = /preprint|arxiv|osf\.io|ssrn/i.test(text);
     if (it.type === 'article' && !saysPre) rank -= 1; if (it.type === 'article' && saysPre) rank += 1;
     // One- and two-word titles match by accident, so they need the journal too.
-    const enough = full.split(' ').length >= 3 || journal;
+    const enough = full.split(' ').length >= 3 || journal || short;
+    // Some records have no year at all. The same title, author and book is enough then, and your list supplies the year.
+    const undated = !yi && title === 1 && journal;
+    // A review or a chapter often carries the book's name.
+    const notTheBook = book && ['article-journal', 'article', 'chapter', 'paper-conference', 'review'].includes(it.type);
     // A preprint record can stand in for the article only if you say so.
-    const wrongKind = it.type === 'article' && !saysPre;
-    const how = title >= 0.9 && author && gap <= 2 && enough && !wrongKind ? 'sure' : (title >= 0.65 && author) || (title >= 0.9 && enough && (gap === 0 || journal) && !(fam && typed)) ? 'check' : 'none';
+    const wrongKind = (it.type === 'article' && !saysPre) || (short && gap !== 0);
+    const how = notTheBook ? 'none' : title >= 0.9 && author && (gap <= 2 || undated) && enough && !wrongKind ? 'sure' : (title >= 0.65 && author) || (title >= 0.9 && enough && (gap === 0 || journal) && !(fam && typed)) ? 'check' : 'none';
     return { how, rank, title, author, gap, journal };
   }
   function best(text, list) {

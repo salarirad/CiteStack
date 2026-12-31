@@ -93,7 +93,7 @@ try:
     u=cites()[0]['url'];click(u);P().locator('.about').wait_for();pg.evaluate("document.querySelector('iframe.docs-texteventtarget-iframe').contentDocument.querySelector('div').focus()");pg.keyboard.press('a');pg.wait_for_timeout(200);chk('typing closes the card',pg.locator('#citebox-panel').count()==0)
     click('https://example.org/page');chk('ordinary links are left alone',pg.locator('#citebox-panel').count()==0)
     o.locator('#card').uncheck();pg.wait_for_timeout(200);click(u);chk('can be switched off',pg.locator('#citebox-panel').count()==0);o.locator('#card').check()
-    menu('Open sidebar');pg.wait_for_timeout(1500);P().locator('.paper .row').first.click(modifiers=['Shift']);P().locator('.set').wait_for();pg.wait_for_timeout(200);pg.screenshot(path='/tmp/m4.png');chk('options in the drawer too',True)
+    menu('Open sidebar');pg.wait_for_timeout(1500);P().get_by_role('button',name='More').click();P().get_by_role('menuitem',name='Edit citations').click();P().locator('.row').first.click();P().locator('.set').wait_for();pg.wait_for_timeout(200);pg.screenshot(path='/tmp/m4.png');chk('options in the drawer too',True)
     print('errors',[e for e in errs if '404' not in e][:5]);c.close()
 except Exception as ex:
     print('EXC',str(ex)[:300]);

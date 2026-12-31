@@ -60,8 +60,8 @@ p{overflow-wrap:anywhere}
 .paper{position:relative;border-bottom:1px solid #eef2f0}.paper .row{border:0;padding-right:52px}.paper .row:hover{background:var(--pick)}.paper .row small{display:block}
 .paper .row:focus-visible{outline:2px solid var(--go);outline-offset:-2px}
 .paper>.link{position:absolute;right:14px;top:9px}
-.dock{position:relative;flex:none;padding:12px 14px 14px;border-top:1px solid var(--line);display:grid;gap:9px}
-.pair{display:flex;gap:9px}.btn.style{flex:1;min-width:0;text-align:left}.btn.style span{display:block;overflow:hidden;text-overflow:ellipsis}
+.dock{position:relative;flex:none;padding:12px 14px 14px;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+.pair{display:flex;gap:9px}.btn.style{flex:1 1 0;min-width:0;text-align:left}.btn.style span{display:block;overflow:hidden;text-overflow:ellipsis}
 .btn.wide{padding:9px 12px}
 .menu{position:absolute;right:14px;bottom:100px;width:250px;background:#fff;border-radius:9px;padding:6px 0;box-shadow:0 6px 24px rgba(20,30,40,.22),0 0 0 1px rgba(20,30,40,.1)}
 .menu[hidden]{display:none}
@@ -86,3 +86,9 @@ p{overflow-wrap:anywhere}
 .ways .ex,.ways .note{display:inline}.ways .ex+.note::before{content:"  ";white-space:pre}.ways label:not(:last-child) .note{font-size:12px}
 .opts .chips{padding-top:3px}
 .row.under{padding:5px 14px 7px 30px}.head img{flex:none}
+
+/* one paper, on the library page */
+.hub h1{font-size:18px;line-height:1.35}.hub .about{padding:0 16px 16px}.hub .about p{margin:8px 0 0}.hub .pick{margin-top:14px}.hub .sec{padding:12px 16px 8px;border-top:1px solid var(--line)}
+.hub .row{padding:10px 16px}.hub .row:hover{background:var(--pick)}.hub .row b{display:inline}.hub.scroll{border-top:0}.hub.empty{padding:20px 16px}.ctx{overflow-wrap:anywhere}
+.hub .row:focus-visible{outline:2px solid var(--go);outline-offset:-2px}
+.paper.at .row{background:var(--pick)}.where{color:var(--go)!important;font-weight:600}
